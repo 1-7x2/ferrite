@@ -15,7 +15,7 @@ jobs:
     outputs:
       ver: ${{ steps.v.outputs.ver }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         run: |
           if [[ "${GITHUB_REF_NAME}" == v* ]]; then
@@ -54,7 +54,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -70,7 +70,7 @@ jobs:
         run: |
           mkdir -p dist
           cp "compiler/target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -91,7 +91,7 @@ jobs:
           cargo build --manifest-path compiler/Cargo.toml --lib --target wasm32-unknown-unknown --profile wasm-release
           cp compiler/target/wasm32-unknown-unknown/wasm-release/ferrite_core.wasm "dist/ferrite-${{ needs.version.outputs.ver }}-wasm.wasm"
           ./compiler/target/release/ferrite gbnf -o "dist/ferrite-${{ needs.version.outputs.ver }}.gbnf"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ferrite-wasm-gbnf
           path: dist/
@@ -102,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
