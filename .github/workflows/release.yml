@@ -15,7 +15,7 @@ jobs:
     outputs:
       ver: ${{ steps.v.outputs.ver }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         run: |
           if [[ "${GITHUB_REF_NAME}" == v* ]]; then
@@ -26,6 +26,7 @@ jobs:
           fi
 
   build-native:
+    name: Build (${{ matrix.name }})
     needs: version
     strategy:
       fail-fast: false
@@ -41,25 +42,14 @@ jobs:
             target: x86_64-pc-windows-msvc
             asset: ferrite-${{ needs.version.outputs.ver }}-windows-x64.exe
             bin: ferrite.exe
-          - name: macOS arm64
-            os: macos-14
-            target: aarch64-apple-darwin
-            asset: ferrite-${{ needs.version.outputs.ver }}-macos-arm64
-            bin: ferrite
-          - name: macOS x64
-            os: macos-14
-            target: x86_64-apple-darwin
-            asset: ferrite-${{ needs.version.outputs.ver }}-macos-x64
-            bin: ferrite
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Run Rust unit tests (host)
-        if: matrix.target != 'x86_64-apple-darwin'
+      - name: Run Rust unit tests
         working-directory: compiler
         run: cargo test
       - name: Build release binary (${{ matrix.target }})
@@ -70,17 +60,47 @@ jobs:
         run: |
           mkdir -p dist
           cp "compiler/target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
 
+  build-macos:
+    name: Build (macOS x64 + arm64)
+    needs: version
+    # Intel pool avoids the long arm64 runner queue and cross-compiles both Apple slices.
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+      - name: Run Rust unit tests (host x64)
+        working-directory: compiler
+        run: cargo test
+      - name: Build macOS x64 & arm64 release binaries
+        working-directory: compiler
+        run: |
+          cargo build --release --bin ferrite --target x86_64-apple-darwin
+          cargo build --release --bin ferrite --target aarch64-apple-darwin
+      - name: Stage macOS artifacts
+        run: |
+          mkdir -p dist
+          cp compiler/target/x86_64-apple-darwin/release/ferrite "dist/ferrite-${{ needs.version.outputs.ver }}-macos-x64"
+          cp compiler/target/aarch64-apple-darwin/release/ferrite "dist/ferrite-${{ needs.version.outputs.ver }}-macos-arm64"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ferrite-macos
+          path: dist/
+
   build-wasm-and-gbnf:
+    name: Build (WASM + GBNF)
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -91,18 +111,19 @@ jobs:
           cargo build --manifest-path compiler/Cargo.toml --lib --target wasm32-unknown-unknown --profile wasm-release
           cp compiler/target/wasm32-unknown-unknown/wasm-release/ferrite_core.wasm "dist/ferrite-${{ needs.version.outputs.ver }}-wasm.wasm"
           ./compiler/target/release/ferrite gbnf -o "dist/ferrite-${{ needs.version.outputs.ver }}.gbnf"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ferrite-wasm-gbnf
           path: dist/
 
   publish:
+    name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, build-native, build-wasm-and-gbnf]
+    needs: [version, build-native, build-macos, build-wasm-and-gbnf]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
@@ -111,10 +132,15 @@ jobs:
         run: |
           sha256sum ferrite-* > SHA256SUMS
           cat SHA256SUMS
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --title "Ferrite ${GITHUB_REF_NAME}" \
-            --generate-notes
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release-assets/* \
+              --title "Ferrite ${GITHUB_REF_NAME}" \
+              --generate-notes \
+              --latest
+          fi
