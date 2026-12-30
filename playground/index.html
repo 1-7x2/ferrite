@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ferrite Playground — Small-Model Language Compiling to Safe Rust</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-badge">Fe</span>
+      <div>
+        <h1>Ferrite Playground</h1>
+        <p class="subtitle">Native Rust compiler running locally in WebAssembly · <span id="version-badge">loading…</span></p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="select-wrap" aria-label="Choose example">
+        <select id="example-select"></select>
+      </label>
+      <label class="toggle-wrap" title="Compile in `ferrite test` mode (runs test blocks without needing fn main)">
+        <input type="checkbox" id="test-mode" />
+        <span>Test Mode</span>
+      </label>
+      <button id="btn-format" class="btn btn-secondary" title="Canonical formatting (ferrite fmt)">Format</button>
+      <button id="btn-autofix" class="btn btn-accent" title="Apply deterministic auto-fixes (ferrite fix)">Auto-Fix</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane editor-pane">
+      <div class="pane-header">
+        <span class="pane-title">playground.fer</span>
+        <span id="status-pill" class="pill pill-loading">Loading WASM…</span>
+      </div>
+      <div class="editor-shell">
+        <pre id="line-numbers" class="line-numbers" aria-hidden="true">1</pre>
+        <textarea id="source-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+      </div>
+      <div id="fix-banner" class="fix-banner hidden"></div>
+    </section>
+
+    <section class="pane output-pane">
+      <div class="pane-header tabs-header">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="rust" role="tab">Generated Safe Rust</button>
+          <button class="tab" data-tab="json" role="tab">Diagnostic JSON</button>
+          <button class="tab" data-tab="gbnf" role="tab">GBNF Grammar</button>
+        </div>
+        <button id="btn-copy" class="btn btn-ghost">Copy</button>
+      </div>
+
+      <div id="diagnostic-card" class="diagnostic-card hidden"></div>
+      <pre id="output-code" class="output-code"></pre>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Zero server · Real <code>ferrite_core.wasm</code> compiled from <code>compiler/</code></span>
+    <span>No lifetimes · No borrow-checker fights · 0 <code>unsafe</code> in emitted Rust</span>
+  </footer>
+
+  <script src="wasm_bundle.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

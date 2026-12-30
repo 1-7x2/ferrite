@@ -1,0 +1,112 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ferrite",
+  "scopeName": "source.ferrite",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#builtins" },
+    { "include": "#functions" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.ferrite",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.ferrite",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.ferrite",
+          "match": "\\\\[\"\\\\nrt]"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.ferrite",
+          "match": "\\b[0-9]+\\.[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.ferrite",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.ferrite",
+          "match": "\\b(if|else|while|for|in|break|continue|return|match|throws|throw|try|catch|import|test)\\b"
+        },
+        {
+          "name": "storage.type.ferrite",
+          "match": "\\b(fn|let|mut|struct|enum)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.ferrite",
+          "match": "\\b(and|or|not)\\b"
+        },
+        {
+          "name": "constant.language.boolean.ferrite",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.ferrite",
+          "match": "\\b(Int|Float|Bool|Str|List|Map|Set|Maybe|Arena|Handle)\\b"
+        },
+        {
+          "name": "entity.name.type.ferrite",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.ferrite",
+          "match": "\\b(print|eprint|range|args|read_line|read_file|write_file|file_exists|env_get|assert)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.ferrite",
+          "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(?=\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.ferrite",
+          "match": "(->|=>)"
+        },
+        {
+          "name": "keyword.operator.comparison.ferrite",
+          "match": "(==|!=|<=|>=|<|>)"
+        },
+        {
+          "name": "keyword.operator.arithmetic.ferrite",
+          "match": "[+\\-*/%=]"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:x: Int}) -> ${3:Int} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Define a Ferrite function"
+  },
+  "Throwing Function": {
+    "prefix": "fnthrows",
+    "body": [
+      "fn ${1:name}(${2:s: Str}) -> ${3:Int} throws {",
+      "    $0",
+      "}"
+    ],
+    "description": "Define a fallible Ferrite function with throws"
+  },
+  "Match Maybe": {
+    "prefix": "matchmaybe",
+    "body": [
+      "match ${1:value} {",
+      "    Maybe.Some(${2:v}) => ${3:v},",
+      "    Maybe.None => ${4:0},",
+      "}"
+    ],
+    "description": "Exhaustive match on Maybe<T>"
+  },
+  "Catch Expression": {
+    "prefix": "catch",
+    "body": [
+      "catch ${1:call()} { ${2:e} => ${3:fallback} }"
+    ],
+    "description": "Handle a throws call with a fallback expression"
+  },
+  "Arena Graph Node": {
+    "prefix": "arena",
+    "body": [
+      "struct ${1:Node} {",
+      "    label: Str,",
+      "    neighbors: List<Handle<${1:Node}>>,",
+      "}",
+      "",
+      "let mut ${2:graph} = Arena<${1:Node}>()"
+    ],
+    "description": "Create an Arena<T> graph with Copy Handle<T> links"
+  },
+  "Unit Test": {
+    "prefix": "test",
+    "body": [
+      "test \"${1:description}\" {",
+      "    try assert(${2:true}, \"${3:reason}\")",
+      "}"
+    ],
+    "description": "Define a built-in Ferrite unit test"
+  }
+}

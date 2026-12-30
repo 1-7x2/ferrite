@@ -1,0 +1,79 @@
+{
+  "name": "ferrite-lang",
+  "displayName": "Ferrite Language",
+  "description": "Syntax highlighting, snippets, canonical formatting, deterministic auto-fix, and native LSP support for Ferrite (.fer)",
+  "version": "0.3.0",
+  "publisher": "ferrite-lang",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:ferrite"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "ferrite",
+        "aliases": [
+          "Ferrite",
+          "ferrite"
+        ],
+        "extensions": [
+          ".fer"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ferrite",
+        "scopeName": "source.ferrite",
+        "path": "./syntaxes/ferrite.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "ferrite",
+        "path": "./snippets/ferrite.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ferrite.autoFix",
+        "title": "Ferrite: Apply Deterministic Auto-Fixes"
+      },
+      {
+        "command": "ferrite.runFile",
+        "title": "Ferrite: Run Current File"
+      },
+      {
+        "command": "ferrite.testFile",
+        "title": "Ferrite: Run Built-in Tests"
+      }
+    ],
+    "configuration": {
+      "title": "Ferrite",
+      "properties": {
+        "ferrite.binaryPath": {
+          "type": "string",
+          "default": "ferrite",
+          "description": "Path to the native `ferrite` compiler binary (or set to `python ferrite.py`)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.6.0"
+  }
+}
