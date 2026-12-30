@@ -1,0 +1,192 @@
+pub mod ast;
+pub mod autofix;
+pub mod checker;
+pub mod diagnostics;
+pub mod formatter;
+pub mod gbnf;
+pub mod json_mini;
+pub mod lexer;
+pub mod modules;
+pub mod parser;
+pub mod runtime;
+pub mod types;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lsp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod repl;
+
+#[cfg(target_arch = "wasm32")]
+pub mod wasm;
+
+use crate::checker::{Checker, CompileMode};
+use crate::diagnostics::FerriteError;
+use crate::modules::{load_program, MemoryLoader, ModuleLoader};
+use std::collections::HashMap;
+
+pub fn compile_with_loader(
+    src: &str,
+    path: &str,
+    mode: CompileMode,
+    loader: &dyn ModuleLoader,
+) -> Result<String, FerriteError> {
+    let loaded = load_program(src, path, loader)?;
+    let mut checker = Checker::new(loaded.items)?;
+    checker.run(mode)
+}
+
+pub fn compile_source(src: &str, path: &str) -> Result<String, FerriteError> {
+    compile_source_mode(src, path, CompileMode::Program)
+}
+
+pub fn compile_source_mode(
+    src: &str,
+    path: &str,
+    mode: CompileMode,
+) -> Result<String, FerriteError> {
+    let loader = MemoryLoader {
+        files: HashMap::new(),
+    };
+    compile_with_loader(src, path, mode, &loader)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::autofix::autofix_source;
+    use crate::formatter::format_source;
+    use crate::gbnf::generate_gbnf;
+
+    #[test]
+    fn compiles_hello() {
+        let src = r#"
+fn main() {
+    let s = "hello"
+    print(s)
+}
+"#;
+        let rs = compile_source(src, "hello.fer").expect("should compile");
+        assert!(rs.contains("println!(\"{}\""));
+    }
+
+    #[test]
+    fn autofixes_move_mut_semicolon_and_typo() {
+        let messy = r#"
+// rust-style comment
+fn main() {
+    let x = 1;
+    x = 2;
+    let s = "hello";
+    let t = s;
+    print(s.lenght());
+}
+"#;
+        let loader = MemoryLoader { files: HashMap::new() };
+        let res = autofix_source(messy, "messy.fer", CompileMode::Program, &loader, 16);
+        assert!(res.remaining_error.is_none(), "err: {:?}", res.remaining_error);
+        assert!(res.source.contains("# rust-style comment"));
+        assert!(res.source.contains("let mut x = 1"));
+        assert!(res.source.contains("s.clone()"));
+        assert!(res.source.contains("s.len()"));
+        assert!(!res.source.contains(';'));
+    }
+
+    #[test]
+    fn compiles_arena_and_set() {
+        let src = r#"
+struct Node {
+    label: Str,
+    next: List<Handle<Node>>,
+}
+
+fn main() {
+    let mut g = Arena<Node>()
+    let a = g.add(Node { label: "A", next: List<Handle<Node>>() })
+    let mut visited = Set<Handle<Node>>()
+    visited.insert(a)
+    print(visited.contains(a).to_str())
+    print(a.id())
+}
+"#;
+        let rs = compile_source(src, "graph.fer").expect("should compile");
+        assert!(rs.contains("__FerriteArena"));
+        assert!(rs.contains("BTreeSet"));
+    }
+
+    #[test]
+    fn resolves_multi_file_modules_and_detects_cycles() {
+        let mut files = HashMap::new();
+        files.insert(
+            "math.fer".into(),
+            "fn double(n: Int) -> Int {\n    return n * 2\n}\n".into(),
+        );
+        let loader = MemoryLoader { files };
+        let main = "import \"math.fer\"\nfn main() {\n    print(double(21))\n}\n";
+        let rs = compile_with_loader(main, "main.fer", CompileMode::Program, &loader)
+            .expect("module import should compile");
+        assert!(rs.contains("fn double("));
+
+        let mut cyc = HashMap::new();
+        cyc.insert("a.fer".into(), "import \"b.fer\"\n".into());
+        cyc.insert("b.fer".into(), "import \"a.fer\"\n".into());
+        let cyc_loader = MemoryLoader { files: cyc };
+        let err = compile_with_loader("import \"a.fer\"\nfn main() {}\n", "main.fer", CompileMode::Program, &cyc_loader)
+            .unwrap_err();
+        assert_eq!(err.code, "E034");
+    }
+
+    #[test]
+    fn test_runner_compiles_without_main() {
+        let src = r#"
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+test "adds integers" {
+    try assert(add(2, 3) == 5, "2 + 3 should be 5")
+}
+"#;
+        let rs = compile_source_mode(src, "lib.fer", CompileMode::TestRunner)
+            .expect("test runner should compile without main");
+        assert!(rs.contains("__ferrite_test_0"));
+        assert!(rs.contains("fn main()"));
+    }
+
+    #[test]
+    fn autofixes_cross_language_muscle_memory() {
+        let rust_ish = r#"
+enum Color { Red, Blue }
+fn show(c: Color, n: i64) -> String {
+    let mut xs = vec!["a", "b"];
+    xs.append("c");
+    let tag = match c {
+        Color::Red => "red",
+        Color::Blue => "blue",
+    };
+    return tag + ":" + n.to_string()
+}
+fn main() {
+    let s = Set<Str>(["b", "a", "a"]);
+    let opt = Some(s.size());
+    println!(show(Color::Red, opt.unwrap_or(0)));
+}
+"#;
+        let loader = MemoryLoader { files: HashMap::new() };
+        let res = autofix_source(rust_ish, "rustish.fer", CompileMode::Program, &loader, 24);
+        assert!(res.remaining_error.is_none(), "remaining err: {:?}", res.remaining_error);
+        assert!(res.source.contains("Color.Red"));
+        assert!(res.source.contains("xs.push("));
+        assert!(res.source.contains("Maybe.Some("));
+        assert!(res.source.contains("print("));
+        assert!(res.source.contains("n.to_str()"));
+    }
+
+    #[test]
+    fn formatter_and_gbnf_work() {
+        let formatted = format_source("fn main() {\nlet x=1\n}\n");
+        assert_eq!(formatted, "fn main() {\n    let x = 1\n}\n");
+        let gbnf = generate_gbnf();
+        assert!(gbnf.contains("root"));
+        assert!(gbnf.contains("Arena<"));
+    }
+}

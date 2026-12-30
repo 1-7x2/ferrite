@@ -1,12 +1,16 @@
 __pycache__/
 *.pyc
 examples/*.rs
+examples/modules_demo/*.rs
 tests/cases/*.rs
 errors/*.rs
 target/
+compiler/target/
 *.exe
 dist/
 build/
 *.egg-info/
 .venv/
 program.fer
+editors/vscode/node_modules/
+editors/vscode/out/

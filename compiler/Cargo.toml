@@ -1,0 +1,26 @@
+[package]
+name = "ferrite-compiler"
+version = "0.3.0"
+edition = "2021"
+description = "Native Rust compiler, formatter, auto-fixer, LSP, REPL, and WASM core for the Ferrite language"
+
+[lib]
+name = "ferrite_core"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "ferrite"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = true
