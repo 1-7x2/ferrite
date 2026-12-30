@@ -1,0 +1,13 @@
+fn take(s: Str) -> Int {
+    return s.len()
+}
+
+fn main() {
+    let s = "hi"
+    let mut i = 0
+    while i < 2 {
+        let n = take(s)
+        i = i + 1
+    }
+    print(i)
+}

@@ -1,0 +1,36 @@
+# Structs, enums, exhaustive match, explicit clone.
+struct Point { x: Float, y: Float }
+
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float),
+    Dot,
+}
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Shape.Circle(r) => 3.14159 * r * r,
+        Shape.Rect(w, h) => w * h,
+        Shape.Dot => 0.0,
+    }
+}
+
+fn describe(s: Shape) -> Str {
+    return match s {
+        Shape.Circle(r) => "circle r=" + r.to_str(),
+        Shape.Rect(w, h) => "rect " + w.to_str() + "x" + h.to_str(),
+        Shape.Dot => "dot",
+    }
+}
+
+fn main() {
+    let shapes = [Shape.Circle(1.0), Shape.Rect(2.0, 3.0), Shape.Dot]
+    let mut total = 0.0
+    for s in shapes {
+        print(describe(s.clone()) + " area=" + area(s.clone()).to_str())
+        total = total + area(s)
+    }
+    print("total area = " + total.to_str())
+    let p = Point { x: 3.0, y: 4.0 }
+    print("dist = " + (p.x * p.x + p.y * p.y).sqrt().to_str())
+}

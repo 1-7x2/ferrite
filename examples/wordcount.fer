@@ -1,0 +1,30 @@
+# Lists, mutation, while loops, indexing. Note the `.clone()`:
+# `+` on Str takes ownership, and list elements cannot be moved out by index.
+fn main() {
+    let text = "the quick brown fox jumps over the lazy dog the end"
+    let words = text.split(" ")
+    let mut seen = List<Str>()
+    let mut counts = List<Int>()
+    for w in words {
+        let mut found = false
+        let mut i = 0
+        while i < seen.len() {
+            if seen[i] == w {
+                counts[i] = counts[i] + 1
+                found = true
+                break
+            }
+            i = i + 1
+        }
+        if not found {
+            seen.push(w)
+            counts.push(1)
+        }
+    }
+    let mut j = 0
+    while j < seen.len() {
+        print(seen[j].clone() + ": " + counts[j].to_str())
+        j = j + 1
+    }
+    print("unique words = " + seen.len().to_str())
+}

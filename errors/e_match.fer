@@ -1,0 +1,12 @@
+enum Color { Red, Green, Blue }
+
+fn name(c: Color) -> Str {
+    return match c {
+        Color.Red => "red",
+        Color.Green => "green",
+    }
+}
+
+fn main() {
+    print(name(Color.Blue))
+}

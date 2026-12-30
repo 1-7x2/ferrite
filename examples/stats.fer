@@ -1,0 +1,36 @@
+# Errors: throws / try / catch. Note `let n = xs.len()` before `sum(xs)`:
+# sum takes ownership of the list, so read what you need first.
+fn parse_all(parts: List<Str>) -> List<Int> throws {
+    let mut nums = List<Int>()
+    for p in parts {
+        nums.push(try p.parse_int())
+    }
+    return nums
+}
+
+fn sum(xs: List<Int>) -> Int {
+    let mut total = 0
+    for x in xs {
+        total = total + x
+    }
+    return total
+}
+
+fn mean(xs: List<Int>) -> Float throws {
+    if xs.is_empty() {
+        throw "mean of empty list"
+    }
+    let n = xs.len()
+    return sum(xs).to_float() / n.to_float()
+}
+
+fn main() {
+    let good = catch parse_all("10,20,30".split(",")) { e => List<Int>() }
+    print("sum = " + sum(good.clone()).to_str())
+    let avg = catch mean(good) { e => 0.0 }
+    print("mean = " + avg.to_str())
+    let bad = catch parse_all("1,two,3".split(",")) { e => List<Int>() }
+    print("bad input gives empty list: " + bad.is_empty().to_str())
+    let empty_avg = catch mean(List<Int>()) { e => 0.0 }
+    print("fallback mean = " + empty_avg.to_str())
+}

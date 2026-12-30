@@ -1,0 +1,11 @@
+# First Ferrite program: functions, strings, numbers.
+fn greet(name: Str) -> Str {
+    return "Hello, " + name + "!"
+}
+
+fn main() {
+    let msg = greet("Ferrite")
+    print(msg)
+    let n = 40 + 2
+    print("answer = " + n.to_str())
+}
