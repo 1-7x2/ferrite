@@ -1,0 +1,40 @@
+# Structured concurrency without async/lifetimes/Arc<Mutex>:
+# Owned message passing via Channel<T> + spawn { ... } + Task.join().
+fn main() throws {
+    let ch = Channel<Int>()
+    let mut tasks = List<Task>()
+
+    for i in range(1, 5) {
+        let tx = ch.clone()
+        let t = spawn {
+            tx.send(i * i)
+        }
+        tasks.push(t)
+    }
+
+    for t in tasks {
+        t.join()
+    }
+    ch.close()
+
+    let mut results = List<Int>()
+    while true {
+        let item = ch.try_recv()
+        match item {
+            Maybe.Some(v) => {
+                results.push(v)
+            },
+            Maybe.None => {
+                break
+            },
+        }
+    }
+
+    results.sort()
+    let mut total = 0
+    for r in results.clone() {
+        total = total + r
+    }
+    print("count = " + results.len().to_str())
+    print("sum = " + total.to_str())
+}

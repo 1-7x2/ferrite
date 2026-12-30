@@ -1,4 +1,4 @@
-# Ferrite Language Specification — v0.3 (prototype)
+# Ferrite Language Specification — v0.4 (prototype)
 
 Ferrite is a programming language designed to be written **correctly on the first
 try by small local language models (4B–35B parameters)**, while inheriting Rust's
@@ -30,7 +30,7 @@ guarantee.
 - Identifiers: `[A-Za-z_][A-Za-z0-9_]*`, convention `snake_case`. Names starting
   with `__` are reserved for the compiler (`E002`).
 - Keywords: `fn let mut return if else while for in break continue struct enum
-  match throws throw try catch and or not true false import test`.
+  match throws throw try catch and or not true false import test spawn`.
 - Literals: integers `42`, floats `3.14` (decimal point required), strings
   `"text"` with escapes `\" \\ \n \r \t`, booleans `true false`.
 - No significant whitespace. Statements end at newline or block boundary;
@@ -51,6 +51,9 @@ guarantee.
 | `Map<K, V>` | `BTreeMap<K, V>` | **move**; keys `Int`, `Str`, `Bool`, or `Handle<T>`; sorted key order |
 | `Set<T>` | `BTreeSet<T>` | **move**; elements `Int`, `Str`, `Bool`, or `Handle<T>`; sorted order |
 | `Arena<T>` | `__FerriteArena<T>` | **move**; safe handle-indexed arena for graphs/trees |
+| `Channel<T>` | `__FerriteChannel<T>` | **move**; thread-safe multi-producer/multi-consumer message queue (`Clone` shares handle) |
+| `Task` | `__FerriteTask` | **move**; OS thread handle returned by `spawn { ... }` (`join()`, `is_done()`) |
+| `Json` | `__FerriteJson` | **move**; built-in RFC 8259 JSON enum (`Null`, `Bool`, `Num`, `Str`, `Arr`, `Obj`) |
 | user `struct` | struct + `Clone, PartialEq` | **move** |
 | user `enum` | enum + `Clone, PartialEq` | **move** |
 | (no return type) | `()` | unit |
@@ -58,7 +61,8 @@ guarantee.
 - **Copy types** (`Int`, `Float`, `Bool`, `Handle<T>`) copy automatically on
   assignment and passing. Never call `.clone()` on them (`E012`, auto-fixable).
 - Empty/zero values: `Int()`, `Float()`, `Bool()`, `Str()`, `List<T>()`,
-  `Maybe<T>()`, `Map<K, V>()`, `Set<T>()`, `Arena<T>()`.
+  `Maybe<T>()`, `Map<K, V>()`, `Set<T>()`, `Arena<T>()`, `Channel<T>()`.
+  `List<T>([...])` and `Set<T>([...])` also accept an initial `List<T>`.
   One rule: *calling a built-in type name with no arguments gives its empty
   value.* (`[]` is valid when elements exist or when `let xs: List<T> = []`
   provides an annotation.)
@@ -254,6 +258,21 @@ Indexing `xs[i]` reads (panics out of bounds like safe Rust); `xs[i] = v` writes
 
 **Handle<T>**: `id() -> Int`. Copy type! Supports `==`, `!=`, and `Set`/`Map` keys.
 
+**Json**: built-in enum with variants `Json.Null`, `Json.Bool(Bool)`, `Json.Num(Float)`,
+`Json.Str(Str)`, `Json.Arr(List<Json>)`, `Json.Obj(Map<Str, Json>)` (exhaustive `match`
+supported!). Methods: `is_null() -> Bool`, `as_bool() -> Maybe<Bool>`,
+`as_num() -> Maybe<Float>`, `as_int() -> Maybe<Int>`, `as_str() -> Maybe<Str>`,
+`as_arr() -> Maybe<List<Json>>`, `as_obj() -> Maybe<Map<Str, Json>>`,
+`get(key: Str) -> Maybe<Json>`, `at(idx: Int) -> Maybe<Json>`,
+`to_str() -> Str`, `clone() -> Json`.
+
+**Channel<T>**: `send(x: T)` *(moves x; no `mut` required)*, `recv() -> T throws`,
+`try_recv() -> Maybe<T>`, `close()`, `is_closed() -> Bool`, `len() -> Int`,
+`clone() -> Channel<T>` *(clones share the same underlying channel)*.
+
+**Task**: returned by `spawn { ... }`. Methods: `join()`, `is_done() -> Bool`,
+`clone() -> Task`.
+
 **Built-ins**:
 - `print(x)`, `eprint(x)`
 - `range(a, b)` *(for-loop only)*
@@ -264,8 +283,10 @@ Indexing `xs[i]` reads (panics out of bounds like safe Rust); `xs[i] = v` writes
 - `file_exists(path: Str) -> Bool`
 - `env_get(name: Str) -> Maybe<Str>`
 - `assert(cond: Bool, msg: Str) throws`
-- Type constructors: `Int() Float() Bool() Str() List<T>() Maybe<T>() Map<K, V>() Set<T>() Arena<T>()`
-- Variants: `Maybe.Some(value)`, `Maybe.None`
+- `json_parse(src: Str) -> Json throws`
+- `json_stringify(val: Json) -> Str` *(deterministic sorted object keys)*
+- Type constructors: `Int() Float() Bool() Str() List<T>() Maybe<T>() Map<K, V>() Set<T>() Arena<T>() Channel<T>()`
+- Variants: `Maybe.Some(value)`, `Maybe.None`, `Json.Null`, `Json.Bool(b)`, `Json.Num(f)`, `Json.Str(s)`, `Json.Arr(xs)`, `Json.Obj(m)`
 
 ## 9. Diagnostics & Deterministic Auto-Fix
 
@@ -330,6 +351,7 @@ Error catalog:
 | E033 | imported `.fer` file not found | — |
 | E034 | circular module import cycle | — |
 | E035 | imported library file defines `fn main()` | — |
+| E036 | `return` or `throw` directly inside a `spawn` block | — |
 
 ## 10. Compilation model & Architecture
 
@@ -356,13 +378,28 @@ only when used, keeping generated Rust clean and readable.
 - Multi-file programs still compile to a single safe Rust file and single
   `rustc -O` invocation.
 
-## 12. Tooling & Ecosystem
+## 12. Concurrency (`Channel<T>`, `spawn`, `Task`) & Projects (`ferrite.toml`)
 
-- `ferrite check [--json] file.fer` — parse + all checks, no rustc.
+- **Structured OS concurrency without async/lifetimes**: `let t = spawn { ... }`
+  launches a real OS thread (`std::thread::spawn(move || ...)`) returning a
+  `Task` handle. Every non-Copy outer variable used inside `spawn` is moved into
+  the thread (checked by Ferrite before `rustc` via `E003`/`E005`); clone a
+  `Channel<T>` (`let tx = ch.clone()`) before `spawn` to share a message queue.
+  `return` and `throw` directly inside `spawn` are rejected with `E036`.
+- **Project manifests (`ferrite.toml`)**: `ferrite init [dir]` scaffolds
+  `ferrite.toml`, `src/main.fer`, and `src/lib.fer`. Running `ferrite run`,
+  `ferrite build`, or `ferrite check` without a file argument resolves `entry`
+  from `ferrite.toml`; running `ferrite test` with no args or a directory
+  recursively discovers and runs every `.fer` file containing `test` blocks.
+
+## 13. Tooling & Ecosystem
+
+- `ferrite init [dir]` — scaffold a project with `ferrite.toml` and `src/`.
+- `ferrite check [--json] [file.fer]` — parse + all checks, no rustc.
 - `ferrite fix [--check|--stdout|--json] file.fer` — deterministic auto-fixer.
-- `ferrite build file.fer [-o out.rs]` — emit safe Rust source.
-- `ferrite run file.fer [-- args...]` — transpile, `rustc -O`, execute.
-- `ferrite test file.fer` — compile & run all `test "..."` blocks.
+- `ferrite build [file.fer] [-o out.rs]` — emit safe Rust source.
+- `ferrite run [file.fer] [-- args...]` — transpile, `rustc -O`, execute.
+- `ferrite test [file.fer | dir]` — compile & run `test "..."` blocks (single file or workspace discovery).
 - `ferrite fmt [--check|--stdout] file.fer` — canonical, idempotent formatter.
 - `ferrite lsp` — native stdio Language Server (diagnostics, formatting, hover
   types, dot-completion, and Quick Fix code actions).
@@ -377,18 +414,18 @@ only when used, keeping generated Rust clean and readable.
 - `tools/benchmark.mjs` — Node.js Ferrite-vs-Rust benchmark harness for local
   4B–35B models.
 
-## 13. Non-goals and roadmap
+## 14. Non-goals and roadmap
 
 Still deliberately excluded (each is a documented small-model failure mode):
 references and lifetimes, closures, user generics, traits, async/await, macros,
 operator overloading, string interpolation, shadowing.
 
-Done in v0.3: native Rust compiler rewrite + WASM target, multi-file modules,
-`Set<T>`, `Arena<T>`/`Handle<T>` graphs, built-in `test` blocks, safe file/CLI
-I/O, deterministic auto-fixer (`ferrite fix`), GBNF grammar export, upgraded LSP
-(hover + dot-completion + code actions), interactive REPL, browser playground,
-VS Code extension, and Ferrite-vs-Rust local-LLM benchmark suite.
+Done in v0.4: built-in zero-crate `Json` (`json_parse` / `json_stringify` /
+exhaustive `match` / accessors), structured concurrency (`Channel<T>` + `spawn`
++ `Task.join()` without `async`/`Arc<Mutex<_>>`/lifetimes), `ferrite.toml`
+project manifests (`ferrite init`, manifest-driven `run`/`check`/`build`,
+workspace directory `ferrite test`), and multi-model live benchmarks (4B & 7B).
 
-Next roadmap ideas: JSON parsing/serialization in stdlib, package manifest
-(`ferrite.toml`), structured concurrency channels (`Channel<T>` without async
-lifetimes), and fine-grained benchmark datasets across 4B–35B model families.
+Next roadmap ideas: HTTP client / TCP sockets built on `throws` + `Json`,
+compiler diagnostics for common concurrency deadlocks, binary distribution via
+GitHub Releases, and GBNF-constrained vs unconstrained ablation benchmarks.

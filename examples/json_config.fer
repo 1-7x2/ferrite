@@ -1,0 +1,29 @@
+# Built-in safe Json: zero external crates, exhaustive match, sorted keys.
+fn describe(v: Json) -> Str {
+    return match v {
+        Json.Null => "null",
+        Json.Bool(b) => "bool:" + b.to_str(),
+        Json.Num(n) => "num:" + n.to_str(),
+        Json.Str(s) => "str:" + s,
+        Json.Arr(xs) => "arr:" + xs.len().to_str(),
+        Json.Obj(m) => "obj:" + m.len().to_str(),
+    }
+}
+
+fn main() throws {
+    let raw = "{\"app\":\"ferrite\",\"ports\":[8080,8443],\"tls\":true}"
+    let doc = try json_parse(raw)
+    let app = doc.get("app").unwrap_or(Json.Null).as_str().unwrap_or("?")
+    let tls = doc.get("tls").unwrap_or(Json.Null).as_bool().unwrap_or(false)
+    let p0 = doc.get("ports").unwrap_or(Json.Null).at(0).unwrap_or(Json.Null).as_int().unwrap_or(0)
+    print("app = " + app.clone())
+    print("tls = " + tls.to_str())
+    print("port0 = " + p0.to_str())
+    print("kind = " + describe(doc.clone()))
+
+    let mut out = Map<Str, Json>()
+    out.insert("ok", Json.Bool(true))
+    out.insert("count", Json.Num(2.0))
+    out.insert("name", Json.Str(app))
+    print("json = " + json_stringify(Json.Obj(out)))
+}

@@ -69,6 +69,20 @@ const TASKS = [
       'Take the list ["pear", "apple", "fig", "apple", "pear", "banana"], remove duplicates, sort alphabetically, and print two lines: "count = <n>" and "items = <comma-space separated list>".',
     expectedStdout: "count = 4\nitems = apple, banana, fig, pear\n",
   },
+  {
+    id: "json_config",
+    title: "Parse JSON config and extract fields",
+    prompt:
+      'Parse the JSON string `{"app":"ferrite","ports":[8080,8443],"tls":true}` without external crates. Extract `app` (string), `tls` (bool), and the first element of `ports` (integer). Print three lines: "app = ferrite", "tls = true", "port = 8080".',
+    expectedStdout: "app = ferrite\ntls = true\nport = 8080\n",
+  },
+  {
+    id: "parallel_sum",
+    title: "Parallel workers over channel",
+    prompt:
+      'Spawn 4 worker threads for i = 1, 2, 3, 4. Each worker computes i * i and sends the result over a shared channel. Wait for all 4 workers to finish, collect the 4 numbers, sum them (1+4+9+16=30), and print a single line: "sum = 30".',
+    expectedStdout: "sum = 30\n",
+  },
 ];
 
 function parseArgs(argv) {

@@ -1,0 +1,8 @@
+fn main() {
+    let msg = "hello"
+    let t = spawn {
+        print(msg)
+    }
+    t.join()
+    print(msg)
+}

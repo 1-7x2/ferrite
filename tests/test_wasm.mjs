@@ -35,7 +35,7 @@ function callStr(fn, input) {
 
 e.wasm_version();
 const ver = readResult();
-assert.ok(ver.startsWith("0.3"), `unexpected WASM version: ${ver}`);
+assert.ok(ver.startsWith("0.4"), `unexpected WASM version: ${ver}`);
 
 // Test auto-fix in WASM
 const broken = [
@@ -65,9 +65,25 @@ assert.ok(!compiled.rust.includes("unsafe"));
 const formatted = callStr((p, l) => e.wasm_format(p, l), "fn main() {\nlet x=1\n}\n");
 assert.equal(formatted, "fn main() {\n    let x = 1\n}\n");
 
+// Test v0.4 Json + Channel/spawn compilation in WASM
+const v04 = [
+  "fn main() throws {",
+  '    let doc = try json_parse("{\\"k\\":1}")',
+  "    let ch = Channel<Int>()",
+  "    let tx = ch.clone()",
+  "    let t = spawn { tx.send(1) }",
+  "    t.join()",
+  "    print(json_stringify(doc))",
+  "}",
+  "",
+].join("\n");
+const comp04 = JSON.parse(callStr((p, l) => e.wasm_compile(p, l, 0), v04));
+assert.equal(comp04.ok, true, `v0.4 WASM compile failed: ${JSON.stringify(comp04)}`);
+assert.ok(comp04.rust.includes("__FerriteJson") && comp04.rust.includes("__FerriteChannel"));
+
 // Test GBNF in WASM
 e.wasm_gbnf();
 const gbnf = readResult();
-assert.ok(gbnf.includes("Arena<") && gbnf.includes("root"));
+assert.ok(gbnf.includes("Arena<") && gbnf.includes("Channel<") && gbnf.includes("spawn-expr"));
 
 console.log(`PASS  WASM compiler core v${ver} (${(bytes.length / 1024).toFixed(1)} KB): compile, autofix (${fixed.applied.length} fixes), fmt, gbnf`);

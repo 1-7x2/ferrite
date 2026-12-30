@@ -53,6 +53,12 @@ EXPECTED = {
                         "mid len = 3\n"
                         "safe get(99) = -1\n"
                         "points equal: true\n"),
+    "json_config": ("app = ferrite\n"
+                    "tls = true\n"
+                    "port0 = 8080\n"
+                    "kind = obj:3\n"
+                    'json = {"count":2,"name":"ferrite","ok":true}\n'),
+    "parallel_workers": "count = 4\nsum = 30\n",
 }
 
 ERRORS = {
@@ -63,6 +69,7 @@ ERRORS = {
     "e_mapkey": "E032", "e_whilecondmove": "E005", "e_maybe_match": "E014",
     "e_setkey": "E032", "e_import_missing": "E033",
     "e_import_cycle_a": "E034", "e_semicolon": "E001",
+    "e_spawn_move": "E003", "e_spawn_return": "E036",
 }
 
 CASES = {
@@ -135,6 +142,21 @@ def check_modules_and_tests():
         else:
             failed += 1
             print("FAIL  examples/file_io.fer", r.returncode, repr(r.stdout), r.stderr[:400])
+
+    # Test `ferrite init`, `ferrite run` via ferrite.toml, and directory `ferrite test`
+    with tempfile.TemporaryDirectory(prefix="ferrite-proj-") as td:
+        proj = os.path.join(td, "demo_app")
+        ri = run(["init", proj])
+        rr = subprocess.run(ferrite_cmd() + ["run"], capture_output=True, text=True, env=ENV, cwd=proj)
+        rt = subprocess.run(ferrite_cmd() + ["test"], capture_output=True, text=True, env=ENV, cwd=proj)
+        if (ri.returncode == 0 and rr.returncode == 0 and "Hello, demo_app!" in rr.stdout
+                and rt.returncode == 0 and "1 file(s) passed, 0 failed" in rt.stdout):
+            print("PASS  ferrite init + ferrite.toml run + workspace test discovery")
+            passed += 1
+        else:
+            failed += 1
+            print("FAIL  ferrite project workflow:", ri.returncode, rr.returncode, repr(rr.stdout),
+                  rt.returncode, repr(rt.stdout), rt.stderr[:400])
 
     return passed, failed
 
