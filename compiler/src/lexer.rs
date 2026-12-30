@@ -7,8 +7,8 @@ pub const KEYWORDS: &[&str] = &[
 ];
 
 pub const SYMBOLS: &[&str] = &[
-    "->", "=>", "==", "!=", "<=", ">=", "{", "}", "(", ")", "[", "]", ",", ":", ".", "=", "<",
-    ">", "+", "-", "*", "/", "%",
+    "->", "=>", "==", "!=", "<=", ">=", "{", "}", "(", ")", "[", "]", ",", ":", ".", "=", "<", ">",
+    "+", "-", "*", "/", "%",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +21,13 @@ pub struct Tok {
 }
 
 impl Tok {
-    pub fn new(kind: impl Into<String>, val: impl Into<String>, line: usize, col: usize, len: usize) -> Self {
+    pub fn new(
+        kind: impl Into<String>,
+        val: impl Into<String>,
+        line: usize,
+        col: usize,
+        len: usize,
+    ) -> Self {
         Self {
             kind: kind.into(),
             val: val.into(),
@@ -128,24 +134,21 @@ pub fn lex(raw_src: &str, _path: &str) -> Result<Vec<Tok>, FerriteError> {
             }));
         }
         if c == '|' && i + 1 < n && chars[i + 1] == '|' {
-            return Err(FerriteError::new(
-                "E001",
-                "unexpected `||` — use `or` instead",
-                line,
-                col,
-            )
-            .why("Ferrite boolean operators are `and`, `or`, `not`")
-            .fix("replace `||` with `or`")
-            .rule("§7")
-            .with_auto_fix(AutoFix {
-                kind: "replace_or".into(),
-                description: "Replace `||` with `or`".into(),
-                line,
-                col,
-                end_line: line,
-                end_col: col + 2,
-                replacement: "or".into(),
-            }));
+            return Err(
+                FerriteError::new("E001", "unexpected `||` — use `or` instead", line, col)
+                    .why("Ferrite boolean operators are `and`, `or`, `not`")
+                    .fix("replace `||` with `or`")
+                    .rule("§7")
+                    .with_auto_fix(AutoFix {
+                        kind: "replace_or".into(),
+                        description: "Replace `||` with `or`".into(),
+                        line,
+                        col,
+                        end_line: line,
+                        end_col: col + 2,
+                        replacement: "or".into(),
+                    }),
+            );
         }
         // Helpful small-model guard for `::` (Rust path separator)
         if c == ':' && i + 1 < n && chars[i + 1] == ':' {
@@ -196,10 +199,7 @@ pub fn lex(raw_src: &str, _path: &str) -> Result<Vec<Tok>, FerriteError> {
             }));
         }
         // Helpful small-model guard for `println!(` (Rust macro)
-        if c == 'p'
-            && i + 8 < n
-            && chars[i..i + 9].iter().collect::<String>() == "println!("
-        {
+        if c == 'p' && i + 8 < n && chars[i..i + 9].iter().collect::<String>() == "println!(" {
             return Err(FerriteError::new(
                 "E001",
                 "Ferrite uses `print(...)` instead of `println!(...)`",
@@ -221,15 +221,12 @@ pub fn lex(raw_src: &str, _path: &str) -> Result<Vec<Tok>, FerriteError> {
         }
         // Helpful small-model guard for `&` (references)
         if c == '&' {
-            return Err(FerriteError::new(
-                "E001",
-                "Ferrite has no references (`&`)",
-                line,
-                col,
-            )
-            .why("Ferrite uses move-by-default + explicit `.clone()` instead of borrows")
-            .fix("remove `&` (use `.clone()` if you need to keep the original value)")
-            .rule("§5"));
+            return Err(
+                FerriteError::new("E001", "Ferrite has no references (`&`)", line, col)
+                    .why("Ferrite uses move-by-default + explicit `.clone()` instead of borrows")
+                    .fix("remove `&` (use `.clone()` if you need to keep the original value)")
+                    .rule("§5"),
+            );
         }
         // Identifier or keyword
         if c.is_alphabetic() || c == '_' {
@@ -367,13 +364,10 @@ pub fn lex(raw_src: &str, _path: &str) -> Result<Vec<Tok>, FerriteError> {
                 replacement: "not ".into(),
             }));
         }
-        return Err(FerriteError::new(
-            "E001",
-            format!("unexpected character {:?}", c),
-            line,
-            col,
-        )
-        .fix("remove it; Ferrite has no such symbol"));
+        return Err(
+            FerriteError::new("E001", format!("unexpected character {:?}", c), line, col)
+                .fix("remove it; Ferrite has no such symbol"),
+        );
     }
 
     toks.push(Tok::new("eof", "", line, col, 0));

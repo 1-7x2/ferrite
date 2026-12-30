@@ -28,6 +28,15 @@ pub struct CheckMetadata {
     pub locals_by_line: HashMap<String, Type>,
 }
 
+type MoveSnap = (
+    usize,
+    String,
+    bool,
+    Option<usize>,
+    Option<usize>,
+    Option<usize>,
+);
+
 #[derive(Debug, Clone)]
 struct Binding {
     ty: Type,
@@ -323,10 +332,15 @@ impl Checker {
             sug.trim().to_string()
         };
         Err(self.attach_file(
-            FerriteError::new("E011", format!("unknown name `{}`", name), span.line, span.col)
-                .why("only names in scope, functions and built-ins can be used")
-                .fix(fix)
-                .rule("§7"),
+            FerriteError::new(
+                "E011",
+                format!("unknown name `{}`", name),
+                span.line,
+                span.col,
+            )
+            .why("only names in scope, functions and built-ins can be used")
+            .fix(fix)
+            .rule("§7"),
         ))
     }
 
@@ -347,7 +361,7 @@ impl Checker {
         self.scopes.pop();
     }
 
-    fn snapshot(&self) -> Vec<(usize, String, bool, Option<usize>, Option<usize>, Option<usize>)> {
+    fn snapshot(&self) -> Vec<MoveSnap> {
         let mut out = Vec::new();
         for (si, sc) in self.scopes.iter().enumerate() {
             for (name, b) in sc {
@@ -364,7 +378,7 @@ impl Checker {
         out
     }
 
-    fn restore(&mut self, snap: &[(usize, String, bool, Option<usize>, Option<usize>, Option<usize>)]) {
+    fn restore(&mut self, snap: &[MoveSnap]) {
         for (si, name, m, ml, mel, mec) in snap {
             if let Some(sc) = self.scopes.get_mut(*si) {
                 if let Some(b) = sc.get_mut(name) {
@@ -377,10 +391,7 @@ impl Checker {
         }
     }
 
-    fn merge_branch(
-        &mut self,
-        snap: &[(usize, String, bool, Option<usize>, Option<usize>, Option<usize>)],
-    ) {
+    fn merge_branch(&mut self, snap: &[MoveSnap]) {
         for (si, name, m, ml, mel, mec) in snap {
             if *m {
                 if let Some(sc) = self.scopes.get_mut(*si) {
@@ -490,10 +501,14 @@ impl Checker {
         if let Some(outer_n) = self.spawn_outer_scopes {
             for (si, sc) in self.scopes.iter().enumerate().rev() {
                 if let Some(b) = sc.get(name) {
-                    if si < outer_n && !b.ty.is_copy() {
-                        if !self.spawn_captures.iter().any(|(s, n)| *s == si && n == name) {
-                            self.spawn_captures.push((si, name.to_string()));
-                        }
+                    if si < outer_n
+                        && !b.ty.is_copy()
+                        && !self
+                            .spawn_captures
+                            .iter()
+                            .any(|(s, n)| *s == si && n == name)
+                    {
+                        self.spawn_captures.push((si, name.to_string()));
                     }
                     break;
                 }
@@ -629,10 +644,7 @@ impl Checker {
                     return Err(self.attach_file(
                         FerriteError::new(
                             "E032",
-                            format!(
-                                "Map key type must be Int, Str or Bool, got {}",
-                                k.tstr()
-                            ),
+                            format!("Map key type must be Int, Str or Bool, got {}", k.tstr()),
                             span.line,
                             span.col,
                         )
@@ -663,9 +675,14 @@ impl Checker {
                         sug.trim().to_string()
                     };
                     return Err(self.attach_file(
-                        FerriteError::new("E022", format!("unknown type `{}`", name), span.line, span.col)
-                            .fix(fix)
-                            .rule("§3"),
+                        FerriteError::new(
+                            "E022",
+                            format!("unknown type `{}`", name),
+                            span.line,
+                            span.col,
+                        )
+                        .fix(fix)
+                        .rule("§3"),
                     ));
                 }
                 Ok(())
@@ -791,7 +808,9 @@ impl Checker {
         }
 
         if mode == CompileMode::TestRunner {
-            let mut runner = String::from("fn main() {\n    let mut __passed = 0i64;\n    let mut __failed = 0i64;\n");
+            let mut runner = String::from(
+                "fn main() {\n    let mut __passed = 0i64;\n    let mut __failed = 0i64;\n",
+            );
             for (tname, fn_name) in &test_fns {
                 runner.push_str(&format!(
                     "    match {}() {{\n        Ok(()) => {{ println!(\"PASS  {{}}\", {}); __passed += 1; }}\n        Err(__e) => {{ println!(\"FAIL  {{}}: {{}}\", {}, __e); __failed += 1; }}\n    }}\n",
@@ -876,7 +895,13 @@ impl Checker {
             // Auto-fix Rust-style tail `match` without `return`
             if self.cur_file.is_none() {
                 if let Some(last) = f.body.last() {
-                    if matches!(last.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::Match { .. }, .. })) {
+                    if matches!(
+                        last.kind,
+                        StmtKind::ExprStmt(Expr {
+                            kind: ExprKind::Match { .. },
+                            ..
+                        })
+                    ) {
                         err = err
                             .fix(format!(
                                 "add `return ` before `match` on line {}",
@@ -884,7 +909,10 @@ impl Checker {
                             ))
                             .with_auto_fix(AutoFix {
                                 kind: "insert_return".into(),
-                                description: format!("Insert `return ` before `match` on line {}", last.span.line),
+                                description: format!(
+                                    "Insert `return ` before `match` on line {}",
+                                    last.span.line
+                                ),
                                 line: last.span.line,
                                 col: last.span.col,
                                 end_line: last.span.line,
@@ -931,7 +959,10 @@ impl Checker {
             }
             body.push_str("    return Ok(());");
         }
-        Ok(format!("fn {}() -> Result<(), String> {{\n{}\n}}", fn_name, body))
+        Ok(format!(
+            "fn {}() -> Result<(), String> {{\n{}\n}}",
+            fn_name, body
+        ))
     }
 
     fn always_returns(&self, stmts: &[Stmt]) -> bool {
@@ -940,9 +971,9 @@ impl Checker {
         };
         match &last.kind {
             StmtKind::Return(_) | StmtKind::Throw(_) => true,
-            StmtKind::If { then, els: Some(e), .. } => {
-                self.always_returns(then) && self.always_returns(e)
-            }
+            StmtKind::If {
+                then, els: Some(e), ..
+            } => self.always_returns(then) && self.always_returns(e),
             _ => false,
         }
     }
@@ -974,12 +1005,22 @@ impl Checker {
                             (ann_ty.clone(), format!("Vec::<{}>::new()", elem.rtype()))
                         } else {
                             let (t, c) = self.expr(expr)?;
-                            let t = self.expect_type(&t, ann_ty, expr.span, &format!("`{}` is annotated {}", name, ann_ty.tstr()))?;
+                            let t = self.expect_type(
+                                &t,
+                                ann_ty,
+                                expr.span,
+                                &format!("`{}` is annotated {}", name, ann_ty.tstr()),
+                            )?;
                             (t, c)
                         }
                     } else {
                         let (t, c) = self.expr(expr)?;
-                        let t = self.expect_type(&t, ann_ty, expr.span, &format!("`{}` is annotated {}", name, ann_ty.tstr()))?;
+                        let t = self.expect_type(
+                            &t,
+                            ann_ty,
+                            expr.span,
+                            &format!("`{}` is annotated {}", name, ann_ty.tstr()),
+                        )?;
                         (t, c)
                     }
                 } else {
@@ -1026,7 +1067,11 @@ impl Checker {
                         self.note_spawn_use(name);
                         if !b.mut_ {
                             let fix = if b.is_param {
-                                format!("make the parameter mutable: `mut {}: {}`", name, b.ty.tstr())
+                                format!(
+                                    "make the parameter mutable: `mut {}: {}`",
+                                    name,
+                                    b.ty.tstr()
+                                )
                             } else {
                                 format!("change line {} to `let mut {} = ...`", b.line, name)
                             };
@@ -1042,7 +1087,10 @@ impl Checker {
                             if self.cur_file.is_none() {
                                 err = err.with_auto_fix(AutoFix {
                                     kind: "add_mut".into(),
-                                    description: format!("Make `{}` mutable on line {}", name, b.line),
+                                    description: format!(
+                                        "Make `{}` mutable on line {}",
+                                        name, b.line
+                                    ),
                                     line: b.line,
                                     col: b.decl_col,
                                     end_line: b.line,
@@ -1052,7 +1100,12 @@ impl Checker {
                             }
                             return Err(self.attach_file(err));
                         }
-                        self.expect_type(&ty, &b.ty, expr.span, &format!("`{}` holds {}", name, b.ty.tstr()))?;
+                        self.expect_type(
+                            &ty,
+                            &b.ty,
+                            expr.span,
+                            &format!("`{}` holds {}", name, b.ty.tstr()),
+                        )?;
                         if let Some(bm) = self.lookup_mut(name) {
                             bm.moved = false;
                             bm.moved_line = None;
@@ -1064,18 +1117,33 @@ impl Checker {
                     ExprKind::Field { name, .. } => {
                         let (tty, tcode) = self.expr(target)?;
                         self.mut_check(target, "field assignment")?;
-                        self.expect_type(&ty, &tty, expr.span, &format!("field `{}` holds {}", name, tty.tstr()))?;
+                        self.expect_type(
+                            &ty,
+                            &tty,
+                            expr.span,
+                            &format!("field `{}` holds {}", name, tty.tstr()),
+                        )?;
                         Ok(format!("{}{} = ({});", pad, tcode, code))
                     }
                     ExprKind::Index { .. } => {
                         let (tty, tcode) = self.expr(target)?;
                         self.mut_check(target, "index assignment")?;
-                        self.expect_type(&ty, &tty, expr.span, &format!("the list elements are {}", tty.tstr()))?;
+                        self.expect_type(
+                            &ty,
+                            &tty,
+                            expr.span,
+                            &format!("the list elements are {}", tty.tstr()),
+                        )?;
                         Ok(format!("{}{} = ({});", pad, tcode, code))
                     }
                     _ => Err(self.attach_file(
-                        FerriteError::new("E001", "invalid assignment target", target.span.line, target.span.col)
-                            .fix("assign to a name, a field `p.f`, or an index `xs[i]`"),
+                        FerriteError::new(
+                            "E001",
+                            "invalid assignment target",
+                            target.span.line,
+                            target.span.col,
+                        )
+                        .fix("assign to a name, a field `p.f`, or an index `xs[i]`"),
                     )),
                 }
             }
@@ -1108,14 +1176,19 @@ impl Checker {
                 if let Some(el_stmts) = els {
                     self.push_scope();
                     if el_stmts.len() == 1 && matches!(el_stmts[0].kind, StmtKind::If { .. }) {
-                        els_code = format!(" else {}", self.stmt(&el_stmts[0], indent)?.trim_start());
+                        els_code =
+                            format!(" else {}", self.stmt(&el_stmts[0], indent)?.trim_start());
                     } else {
-                        els_code = format!(" else {{\n{}\n{}}}", self.stmts(el_stmts, indent + 1)?, pad);
+                        els_code =
+                            format!(" else {{\n{}\n{}}}", self.stmts(el_stmts, indent + 1)?, pad);
                     }
                     self.pop_scope();
                 }
                 self.merge_branch(&then_moves);
-                Ok(format!("{}if ({}) {{\n{}\n{}}}{}", pad, ccode, then_code, pad, els_code))
+                Ok(format!(
+                    "{}if ({}) {{\n{}\n{}}}{}",
+                    pad, ccode, then_code, pad, els_code
+                ))
             }
             StmtKind::While { cond, body } => {
                 let snap = self.snapshot();
@@ -1140,7 +1213,10 @@ impl Checker {
                 self.loop_depth -= 1;
                 self.loop_move_check(&snap, s.span)?;
                 self.restore(&snap);
-                Ok(format!("{}while ({}) {{\n{}\n{}}}", pad, ccode, body_code, pad))
+                Ok(format!(
+                    "{}while ({}) {{\n{}\n{}}}",
+                    pad, ccode, body_code, pad
+                ))
             }
             StmtKind::For {
                 var,
@@ -1167,7 +1243,12 @@ impl Checker {
                         for a in args {
                             let (t, c) = self.expr(a)?;
                             if t != Type::Int {
-                                return Err(self.type_err(&t, &Type::Int, a.span, "range bounds must be Int"));
+                                return Err(self.type_err(
+                                    &t,
+                                    &Type::Int,
+                                    a.span,
+                                    "range bounds must be Int",
+                                ));
                             }
                             codes.push(c);
                         }
@@ -1202,54 +1283,63 @@ impl Checker {
                 self.loop_depth -= 1;
                 self.loop_move_check(&snap, s.span)?;
                 self.restore(&snap);
-                Ok(format!("{}for {} in {} {{\n{}\n{}}}", pad, var, iter_code, body_code, pad))
+                Ok(format!(
+                    "{}for {} in {} {{\n{}\n{}}}",
+                    pad, var, iter_code, body_code, pad
+                ))
             }
             StmtKind::Return(opt_e) => {
                 if self.in_spawn {
                     return Err(self.attach_file(
-                        FerriteError::new("E036", "cannot `return` out of a `spawn` block", s.span.line, s.span.col)
-                            .why("spawned threads run independently and return no value directly")
-                            .fix("send results back through a `Channel<T>` (e.g. `tx.send(val)`)")
-                            .rule("§12"),
+                        FerriteError::new(
+                            "E036",
+                            "cannot `return` out of a `spawn` block",
+                            s.span.line,
+                            s.span.col,
+                        )
+                        .why("spawned threads run independently and return no value directly")
+                        .fix("send results back through a `Channel<T>` (e.g. `tx.send(val)`)")
+                        .rule("§12"),
                     ));
                 }
                 match opt_e {
-                None => {
-                    if self.cur_ret != Type::Unit {
-                        return Err(self.attach_file(
-                            FerriteError::new(
-                                "E010",
-                                format!("must return a {} value", self.cur_ret.tstr()),
-                                s.span.line,
-                                s.span.col,
-                            )
-                            .fix(format!("return a value of type {}", self.cur_ret.tstr()))
-                            .rule("§4"),
-                        ));
+                    None => {
+                        if self.cur_ret != Type::Unit {
+                            return Err(self.attach_file(
+                                FerriteError::new(
+                                    "E010",
+                                    format!("must return a {} value", self.cur_ret.tstr()),
+                                    s.span.line,
+                                    s.span.col,
+                                )
+                                .fix(format!("return a value of type {}", self.cur_ret.tstr()))
+                                .rule("§4"),
+                            ));
+                        }
+                        Ok(if self.cur_throws {
+                            format!("{}return Ok(());", pad)
+                        } else {
+                            format!("{}return;", pad)
+                        })
                     }
-                    Ok(if self.cur_throws {
-                        format!("{}return Ok(());", pad)
-                    } else {
-                        format!("{}return;", pad)
-                    })
+                    Some(e) => {
+                        let (ty, code) = self.expr(e)?;
+                        let want = self.cur_ret.clone();
+                        let ty = self.expect_type(
+                            &ty,
+                            &want,
+                            e.span,
+                            &format!("this function returns {}", want.tstr()),
+                        )?;
+                        self.consume(e, &ty)?;
+                        Ok(if self.cur_throws {
+                            format!("{}return Ok(({}));", pad, code)
+                        } else {
+                            format!("{}return ({});", pad, code)
+                        })
+                    }
                 }
-                Some(e) => {
-                    let (ty, code) = self.expr(e)?;
-                    let want = self.cur_ret.clone();
-                    let ty = self.expect_type(
-                        &ty,
-                        &want,
-                        e.span,
-                        &format!("this function returns {}", want.tstr()),
-                    )?;
-                    self.consume(e, &ty)?;
-                    Ok(if self.cur_throws {
-                        format!("{}return Ok(({}));", pad, code)
-                    } else {
-                        format!("{}return ({});", pad, code)
-                    })
-                }
-            }}
+            }
             StmtKind::Throw(e) => {
                 if self.in_spawn {
                     return Err(self.attach_file(
@@ -1261,15 +1351,25 @@ impl Checker {
                 }
                 if !self.cur_throws {
                     return Err(self.attach_file(
-                        FerriteError::new("E009", "`throw` outside a `throws` function", s.span.line, s.span.col)
-                            .why("failure must be visible in the signature")
-                            .fix("add `throws` after the return type: `fn f(...) -> T throws`")
-                            .rule("§6"),
+                        FerriteError::new(
+                            "E009",
+                            "`throw` outside a `throws` function",
+                            s.span.line,
+                            s.span.col,
+                        )
+                        .why("failure must be visible in the signature")
+                        .fix("add `throws` after the return type: `fn f(...) -> T throws`")
+                        .rule("§6"),
                     ));
                 }
                 let (ty, code) = self.expr(e)?;
                 if ty != Type::Str {
-                    return Err(self.type_err(&ty, &Type::Str, e.span, "throw needs a Str message"));
+                    return Err(self.type_err(
+                        &ty,
+                        &Type::Str,
+                        e.span,
+                        "throw needs a Str message",
+                    ));
                 }
                 self.consume(e, &ty)?;
                 Ok(format!("{}return Err(({}));", pad, code))
@@ -1277,9 +1377,14 @@ impl Checker {
             StmtKind::Break => {
                 if self.loop_depth == 0 {
                     return Err(self.attach_file(
-                        FerriteError::new("E029", "`break` outside a loop", s.span.line, s.span.col)
-                            .fix("use break only inside while/for")
-                            .rule("§7"),
+                        FerriteError::new(
+                            "E029",
+                            "`break` outside a loop",
+                            s.span.line,
+                            s.span.col,
+                        )
+                        .fix("use break only inside while/for")
+                        .rule("§7"),
                     ));
                 }
                 Ok(format!("{}break;", pad))
@@ -1287,9 +1392,14 @@ impl Checker {
             StmtKind::Continue => {
                 if self.loop_depth == 0 {
                     return Err(self.attach_file(
-                        FerriteError::new("E029", "`continue` outside a loop", s.span.line, s.span.col)
-                            .fix("use continue only inside while/for")
-                            .rule("§7"),
+                        FerriteError::new(
+                            "E029",
+                            "`continue` outside a loop",
+                            s.span.line,
+                            s.span.col,
+                        )
+                        .fix("use continue only inside while/for")
+                        .rule("§7"),
                     ));
                 }
                 Ok(format!("{}continue;", pad))
@@ -1342,7 +1452,7 @@ impl Checker {
 
     fn loop_move_check(
         &self,
-        snap_before: &[(usize, String, bool, Option<usize>, Option<usize>, Option<usize>)],
+        snap_before: &[MoveSnap],
         loop_span: Span,
     ) -> Result<(), FerriteError> {
         for (si, name, was_moved, _, _, _) in snap_before {
@@ -1511,7 +1621,10 @@ impl Checker {
                             e.span.line,
                             e.span.col,
                         )
-                        .fix(format!("build a struct value: `{} {{ {} }}`", name, fields_hint))
+                        .fix(format!(
+                            "build a struct value: `{} {{ {} }}`",
+                            name, fields_hint
+                        ))
                         .rule("§4"),
                     ));
                 }
@@ -1519,7 +1632,10 @@ impl Checker {
                     if let Some(ename) = self.unique_enum_for_variant(name) {
                         let mut err = FerriteError::new(
                             "E011",
-                            format!("`{}` is a variant of enum `{}` — qualify it as `{}.{}`", name, ename, ename, name),
+                            format!(
+                                "`{}` is a variant of enum `{}` — qualify it as `{}.{}`",
+                                name, ename, ename, name
+                            ),
                             e.span.line,
                             e.span.col,
                         )
@@ -1529,7 +1645,10 @@ impl Checker {
                         if self.cur_file.is_none() {
                             err = err.with_auto_fix(AutoFix {
                                 kind: "qualify_variant".into(),
-                                description: format!("Qualify variant `{}` as `{}.{}`", name, ename, name),
+                                description: format!(
+                                    "Qualify variant `{}` as `{}.{}`",
+                                    name, ename, name
+                                ),
                                 line: e.span.line,
                                 col: e.span.col,
                                 end_line: e.span.end_line,
@@ -1574,9 +1693,12 @@ impl Checker {
                     let (t, c) = self.expr(el)?;
                     ty = Some(match ty {
                         None => t.clone(),
-                        Some(prev) => {
-                            self.expect_type(&t, &prev, el.span, "list elements must all have the same type")?
-                        }
+                        Some(prev) => self.expect_type(
+                            &t,
+                            &prev,
+                            el.span,
+                            "list elements must all have the same type",
+                        )?,
                     });
                     self.consume(el, &t)?;
                     codes.push(c);
@@ -1590,16 +1712,30 @@ impl Checker {
                     let (it, ic) = self.expr(init_expr)?;
                     match ty {
                         Type::List(elem) => {
-                            self.expect_type(&it, &Type::list((**elem).clone()), init_expr.span, "List<T>(...) initializer")?;
+                            self.expect_type(
+                                &it,
+                                &Type::list((**elem).clone()),
+                                init_expr.span,
+                                "List<T>(...) initializer",
+                            )?;
                             self.consume(init_expr, &it)?;
                             return Ok((ty.clone(), ic));
                         }
                         Type::Set(elem) => {
-                            self.expect_type(&it, &Type::list((**elem).clone()), init_expr.span, "Set<T>(...) initializer must be List<T>")?;
+                            self.expect_type(
+                                &it,
+                                &Type::list((**elem).clone()),
+                                init_expr.span,
+                                "Set<T>(...) initializer must be List<T>",
+                            )?;
                             self.consume(init_expr, &it)?;
                             return Ok((
                                 ty.clone(),
-                                format!("({}).into_iter().collect::<std::collections::BTreeSet<{}>>()", ic, elem.rtype()),
+                                format!(
+                                    "({}).into_iter().collect::<std::collections::BTreeSet<{}>>()",
+                                    ic,
+                                    elem.rtype()
+                                ),
                             ));
                         }
                         _ => unreachable!(),
@@ -1609,7 +1745,11 @@ impl Checker {
                     Type::List(t) => format!("Vec::<{}>::new()", t.rtype()),
                     Type::Maybe(t) => format!("None::<{}>", t.rtype()),
                     Type::Map(k, v) => {
-                        format!("std::collections::BTreeMap::<{}, {}>::new()", k.rtype(), v.rtype())
+                        format!(
+                            "std::collections::BTreeMap::<{}, {}>::new()",
+                            k.rtype(),
+                            v.rtype()
+                        )
                     }
                     Type::Set(t) => format!("std::collections::BTreeSet::<{}>::new()", t.rtype()),
                     Type::Arena(t) => format!("__FerriteArena::<{}>::new()", t.rtype()),
@@ -1712,9 +1852,14 @@ impl Checker {
                 "args" => {
                     if !args.is_empty() {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`args()` takes 0 arguments", span.line, span.col)
-                                .fix("write `args()`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`args()` takes 0 arguments",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `args()`")
+                            .rule("§8"),
                         ));
                     }
                     return Ok((
@@ -1725,9 +1870,14 @@ impl Checker {
                 "read_line" => {
                     if !args.is_empty() {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`read_line()` takes 0 arguments", span.line, span.col)
-                                .fix("write `read_line()`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`read_line()` takes 0 arguments",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `read_line()`")
+                            .rule("§8"),
                         ));
                     }
                     self.runtime.read_line = true;
@@ -1736,62 +1886,111 @@ impl Checker {
                 "read_file" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`read_file` takes 1 argument (path: Str)", span.line, span.col)
-                                .fix("write `try read_file(path)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`read_file` takes 1 argument (path: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try read_file(path)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t, c) = self.expr(&args[0])?;
-                    self.expect_type(&t, &Type::Str, args[0].span, "parameter `path` of read_file")?;
+                    self.expect_type(
+                        &t,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `path` of read_file",
+                    )?;
                     self.consume(&args[0], &t)?;
                     self.require_throws("read_file", span)?;
                     self.last_call_threw = true;
                     return Ok((
                         Type::Str,
-                        format!("std::fs::read_to_string({}).map_err(|__e| __e.to_string())", c),
+                        format!(
+                            "std::fs::read_to_string({}).map_err(|__e| __e.to_string())",
+                            c
+                        ),
                     ));
                 }
                 "write_file" => {
                     if args.len() != 2 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`write_file` takes 2 arguments (path: Str, content: Str)", span.line, span.col)
-                                .fix("write `try write_file(path, content)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`write_file` takes 2 arguments (path: Str, content: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try write_file(path, content)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
-                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `path` of write_file")?;
+                    self.expect_type(
+                        &t0,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `path` of write_file",
+                    )?;
                     self.consume(&args[0], &t0)?;
                     let (t1, c1) = self.expr(&args[1])?;
-                    self.expect_type(&t1, &Type::Str, args[1].span, "parameter `content` of write_file")?;
+                    self.expect_type(
+                        &t1,
+                        &Type::Str,
+                        args[1].span,
+                        "parameter `content` of write_file",
+                    )?;
                     self.consume(&args[1], &t1)?;
                     self.require_throws("write_file", span)?;
                     self.last_call_threw = true;
                     return Ok((
                         Type::Unit,
-                        format!("std::fs::write({}, {}).map_err(|__e| __e.to_string())", c0, c1),
+                        format!(
+                            "std::fs::write({}, {}).map_err(|__e| __e.to_string())",
+                            c0, c1
+                        ),
                     ));
                 }
                 "file_exists" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`file_exists` takes 1 argument (path: Str)", span.line, span.col)
-                                .fix("write `file_exists(path)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`file_exists` takes 1 argument (path: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `file_exists(path)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t, c) = self.expr(&args[0])?;
-                    self.expect_type(&t, &Type::Str, args[0].span, "parameter `path` of file_exists")?;
+                    self.expect_type(
+                        &t,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `path` of file_exists",
+                    )?;
                     self.consume(&args[0], &t)?;
                     self.last_call_threw = false;
-                    return Ok((Type::Bool, format!("std::path::Path::new(&({})).exists()", c)));
+                    return Ok((
+                        Type::Bool,
+                        format!("std::path::Path::new(&({})).exists()", c),
+                    ));
                 }
                 "env_get" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`env_get` takes 1 argument (name: Str)", span.line, span.col)
-                                .fix("write `env_get(name)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`env_get` takes 1 argument (name: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `env_get(name)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t, c) = self.expr(&args[0])?;
@@ -1803,9 +2002,14 @@ impl Checker {
                 "assert" => {
                     if args.len() != 2 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`assert` takes 2 arguments (cond: Bool, msg: Str)", span.line, span.col)
-                                .fix("write `try assert(cond, \"reason\")`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`assert` takes 2 arguments (cond: Bool, msg: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try assert(cond, \"reason\")`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
@@ -1821,13 +2025,23 @@ impl Checker {
                 "json_parse" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`json_parse` takes 1 argument (src: Str)", span.line, span.col)
-                                .fix("write `try json_parse(text)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`json_parse` takes 1 argument (src: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try json_parse(text)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
-                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `src` of json_parse")?;
+                    self.expect_type(
+                        &t0,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `src` of json_parse",
+                    )?;
                     self.consume(&args[0], &t0)?;
                     self.require_throws("json_parse", span)?;
                     self.runtime.json = true;
@@ -1837,13 +2051,23 @@ impl Checker {
                 "json_stringify" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`json_stringify` takes 1 argument (val: Json)", span.line, span.col)
-                                .fix("write `json_stringify(val)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`json_stringify` takes 1 argument (val: Json)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `json_stringify(val)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
-                    self.expect_type(&t0, &Type::Json, args[0].span, "parameter `val` of json_stringify")?;
+                    self.expect_type(
+                        &t0,
+                        &Type::Json,
+                        args[0].span,
+                        "parameter `val` of json_stringify",
+                    )?;
                     self.consume(&args[0], &t0)?;
                     self.runtime.json = true;
                     self.last_call_threw = false;
@@ -1852,41 +2076,72 @@ impl Checker {
                 "tcp_listen" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`tcp_listen` takes 1 argument (addr: Str)", span.line, span.col)
-                                .fix("write `try tcp_listen(\"127.0.0.1:8080\")`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`tcp_listen` takes 1 argument (addr: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try tcp_listen(\"127.0.0.1:8080\")`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
-                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `addr` of tcp_listen")?;
+                    self.expect_type(
+                        &t0,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `addr` of tcp_listen",
+                    )?;
                     self.consume(&args[0], &t0)?;
                     self.require_throws("tcp_listen", span)?;
                     self.runtime.net = true;
                     self.last_call_threw = true;
-                    return Ok((Type::TcpListener, format!("__FerriteTcpListener::bind(&({}))", c0)));
+                    return Ok((
+                        Type::TcpListener,
+                        format!("__FerriteTcpListener::bind(&({}))", c0),
+                    ));
                 }
                 "tcp_connect" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`tcp_connect` takes 1 argument (addr: Str)", span.line, span.col)
-                                .fix("write `try tcp_connect(\"127.0.0.1:8080\")`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`tcp_connect` takes 1 argument (addr: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try tcp_connect(\"127.0.0.1:8080\")`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
-                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `addr` of tcp_connect")?;
+                    self.expect_type(
+                        &t0,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `addr` of tcp_connect",
+                    )?;
                     self.consume(&args[0], &t0)?;
                     self.require_throws("tcp_connect", span)?;
                     self.runtime.net = true;
                     self.last_call_threw = true;
-                    return Ok((Type::TcpStream, format!("__FerriteTcpStream::connect(&({}))", c0)));
+                    return Ok((
+                        Type::TcpStream,
+                        format!("__FerriteTcpStream::connect(&({}))", c0),
+                    ));
                 }
                 "http_get" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`http_get` takes 1 argument (url: Str)", span.line, span.col)
-                                .fix("write `try http_get(\"http://127.0.0.1:8080/\")`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`http_get` takes 1 argument (url: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try http_get(\"http://127.0.0.1:8080/\")`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
@@ -1895,33 +2150,62 @@ impl Checker {
                     self.require_throws("http_get", span)?;
                     self.runtime.http = true;
                     self.last_call_threw = true;
-                    return Ok((Type::HttpRes, format!("__ferrite_http_request(\"GET\", &({}), None)", c0)));
+                    return Ok((
+                        Type::HttpRes,
+                        format!("__ferrite_http_request(\"GET\", &({}), None)", c0),
+                    ));
                 }
                 "http_post" => {
                     if args.len() != 2 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`http_post` takes 2 arguments (url: Str, body: Str)", span.line, span.col)
-                                .fix("write `try http_post(url, body)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`http_post` takes 2 arguments (url: Str, body: Str)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `try http_post(url, body)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
-                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `url` of http_post")?;
+                    self.expect_type(
+                        &t0,
+                        &Type::Str,
+                        args[0].span,
+                        "parameter `url` of http_post",
+                    )?;
                     self.consume(&args[0], &t0)?;
                     let (t1, c1) = self.expr(&args[1])?;
-                    self.expect_type(&t1, &Type::Str, args[1].span, "parameter `body` of http_post")?;
+                    self.expect_type(
+                        &t1,
+                        &Type::Str,
+                        args[1].span,
+                        "parameter `body` of http_post",
+                    )?;
                     self.consume(&args[1], &t1)?;
                     self.require_throws("http_post", span)?;
                     self.runtime.http = true;
                     self.last_call_threw = true;
-                    return Ok((Type::HttpRes, format!("__ferrite_http_request(\"POST\", &({}), Some(&({})))", c0, c1)));
+                    return Ok((
+                        Type::HttpRes,
+                        format!(
+                            "__ferrite_http_request(\"POST\", &({}), Some(&({})))",
+                            c0, c1
+                        ),
+                    ));
                 }
                 "now_ms" => {
                     if !args.is_empty() {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`now_ms()` takes 0 arguments", span.line, span.col)
-                                .fix("write `now_ms()`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`now_ms()` takes 0 arguments",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `now_ms()`")
+                            .rule("§8"),
                         ));
                     }
                     self.last_call_threw = false;
@@ -1933,9 +2217,14 @@ impl Checker {
                 "sleep_ms" => {
                     if args.len() != 1 {
                         return Err(self.attach_file(
-                            FerriteError::new("E013", "`sleep_ms` takes 1 argument (ms: Int)", span.line, span.col)
-                                .fix("write `sleep_ms(100)`")
-                                .rule("§8"),
+                            FerriteError::new(
+                                "E013",
+                                "`sleep_ms` takes 1 argument (ms: Int)",
+                                span.line,
+                                span.col,
+                            )
+                            .fix("write `sleep_ms(100)`")
+                            .rule("§8"),
                         ));
                     }
                     let (t0, c0) = self.expr(&args[0])?;
@@ -1987,7 +2276,10 @@ impl Checker {
                 }
                 return Ok((ty, code.to_string()));
             }
-            if matches!(name.as_str(), "List" | "Map" | "Set" | "Maybe" | "Arena" | "Channel") {
+            if matches!(
+                name.as_str(),
+                "List" | "Map" | "Set" | "Maybe" | "Arena" | "Channel"
+            ) {
                 let example = match name.as_str() {
                     "Map" => "Map<Str, Int>()",
                     "Set" => "Set<Int>()",
@@ -2014,7 +2306,10 @@ impl Checker {
                     if let Some(ename) = self.unique_enum_for_variant(name) {
                         let mut err = FerriteError::new(
                             "E011",
-                            format!("`{}` is a variant of enum `{}` — qualify it as `{}.{}(...)`", name, ename, ename, name),
+                            format!(
+                                "`{}` is a variant of enum `{}` — qualify it as `{}.{}(...)`",
+                                name, ename, ename, name
+                            ),
                             callee.span.line,
                             callee.span.col,
                         )
@@ -2024,7 +2319,10 @@ impl Checker {
                         if self.cur_file.is_none() {
                             err = err.with_auto_fix(AutoFix {
                                 kind: "qualify_variant".into(),
-                                description: format!("Qualify variant `{}` as `{}.{}`", name, ename, name),
+                                description: format!(
+                                    "Qualify variant `{}` as `{}.{}`",
+                                    name, ename, name
+                                ),
                                 line: callee.span.line,
                                 col: callee.span.col,
                                 end_line: callee.span.end_line,
@@ -2071,9 +2369,14 @@ impl Checker {
                         sug.trim().to_string()
                     };
                     return Err(self.attach_file(
-                        FerriteError::new("E011", format!("unknown function `{}`", name), span.line, span.col)
-                            .fix(fix)
-                            .rule("§4"),
+                        FerriteError::new(
+                            "E011",
+                            format!("unknown function `{}`", name),
+                            span.line,
+                            span.col,
+                        )
+                        .fix(fix)
+                        .rule("§4"),
                     ));
                 }
                 Some(TopItem::Struct(_)) => {
@@ -2084,16 +2387,28 @@ impl Checker {
                             span.line,
                             span.col,
                         )
-                        .fix(format!("build it with a literal: `{} {{ field: value, ... }}`", name))
+                        .fix(format!(
+                            "build it with a literal: `{} {{ field: value, ... }}`",
+                            name
+                        ))
                         .rule("§4"),
                     ));
                 }
                 Some(TopItem::Enum(en)) => {
-                    let first_v = en.variants.first().map(|(v, _)| v.as_str()).unwrap_or("Variant");
+                    let first_v = en
+                        .variants
+                        .first()
+                        .map(|(v, _)| v.as_str())
+                        .unwrap_or("Variant");
                     return Err(self.attach_file(
-                        FerriteError::new("E010", format!("`{}` is an enum type", name), span.line, span.col)
-                            .fix(format!("build a variant: `{}.{}(...)`", name, first_v))
-                            .rule("§4"),
+                        FerriteError::new(
+                            "E010",
+                            format!("`{}` is an enum type", name),
+                            span.line,
+                            span.col,
+                        )
+                        .fix(format!("build a variant: `{}.{}(...)`", name, first_v))
+                        .rule("§4"),
                     ));
                 }
                 Some(TopItem::Fn(f)) => {
@@ -2150,7 +2465,10 @@ impl Checker {
             }
         }
 
-        if let ExprKind::Field { base, name: vname, .. } = &callee.kind {
+        if let ExprKind::Field {
+            base, name: vname, ..
+        } = &callee.kind
+        {
             if let ExprKind::Ident(ename) = &base.kind {
                 if let Some(TopItem::Enum(en)) = self.items.get(ename).cloned() {
                     return self.variant_value(&en, vname, args, span);
@@ -2182,7 +2500,10 @@ impl Checker {
                     span.line,
                     span.col,
                 )
-                .why(format!("`{}` is declared `throws`; ignoring failure is not allowed", name))
+                .why(format!(
+                    "`{}` is declared `throws`; ignoring failure is not allowed",
+                    name
+                ))
                 .fix(fix)
                 .rule("§6"),
             ));
@@ -2234,7 +2555,11 @@ impl Checker {
                     "{}.{}({})",
                     en.name,
                     vname,
-                    payloads.iter().map(|t| t.tstr()).collect::<Vec<_>>().join(", ")
+                    payloads
+                        .iter()
+                        .map(|t| t.tstr())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ))
                 .rule("§4"),
             ));
@@ -2274,14 +2599,26 @@ impl Checker {
                 }
                 if matches!(name, "Bool" | "Num" | "Str" | "Arr" | "Obj") {
                     return Err(self.attach_file(
-                        FerriteError::new("E013", format!("`Json.{}` needs 1 value", name), span.line, span.col)
-                            .fix(format!("write `Json.{}(value)`", name))
-                            .rule("§3"),
+                        FerriteError::new(
+                            "E013",
+                            format!("`Json.{}` needs 1 value", name),
+                            span.line,
+                            span.col,
+                        )
+                        .fix(format!("write `Json.{}(value)`", name))
+                        .rule("§3"),
                     ));
                 }
                 let sug = suggest(
                     name,
-                    &["Null".into(), "Bool".into(), "Num".into(), "Str".into(), "Arr".into(), "Obj".into()],
+                    &[
+                        "Null".into(),
+                        "Bool".into(),
+                        "Num".into(),
+                        "Str".into(),
+                        "Arr".into(),
+                        "Obj".into(),
+                    ],
                 );
                 let fix = if sug.is_empty() {
                     "use Json.Null, Json.Bool(b), Json.Num(f), Json.Str(s), Json.Arr(xs), or Json.Obj(m)".into()
@@ -2289,9 +2626,14 @@ impl Checker {
                     sug.trim().to_string()
                 };
                 return Err(self.attach_file(
-                    FerriteError::new("E011", format!("`Json` has no variant `{}`", name), span.line, span.col)
-                        .fix(fix)
-                        .rule("§3"),
+                    FerriteError::new(
+                        "E011",
+                        format!("`Json` has no variant `{}`", name),
+                        span.line,
+                        span.col,
+                    )
+                    .fix(fix)
+                    .rule("§3"),
                 ));
             }
             if bname == "Maybe" {
@@ -2300,9 +2642,14 @@ impl Checker {
                 }
                 if name == "Some" {
                     return Err(self.attach_file(
-                        FerriteError::new("E013", "`Maybe.Some` needs 1 value", span.line, span.col)
-                            .fix("write `Maybe.Some(value)`")
-                            .rule("§3"),
+                        FerriteError::new(
+                            "E013",
+                            "`Maybe.Some` needs 1 value",
+                            span.line,
+                            span.col,
+                        )
+                        .fix("write `Maybe.Some(value)`")
+                        .rule("§3"),
                     ));
                 }
                 let sug = suggest(name, &["Some".into(), "None".into()]);
@@ -2312,9 +2659,14 @@ impl Checker {
                     sug.trim().to_string()
                 };
                 return Err(self.attach_file(
-                    FerriteError::new("E011", format!("`Maybe` has no variant `{}`", name), span.line, span.col)
-                        .fix(fix)
-                        .rule("§3"),
+                    FerriteError::new(
+                        "E011",
+                        format!("`Maybe` has no variant `{}`", name),
+                        span.line,
+                        span.col,
+                    )
+                    .fix(fix)
+                    .rule("§3"),
                 ));
             }
             if let Some(TopItem::Enum(en)) = self.items.get(bname).cloned() {
@@ -2325,7 +2677,9 @@ impl Checker {
         let ty = self.concrete(ty, base.span)?;
         let Type::User(sname) = &ty else {
             let fix = match &ty {
-                Type::Maybe(_) => "use `match` or methods: `.is_some()`, `.is_none()`, `.unwrap_or(default)`",
+                Type::Maybe(_) => {
+                    "use `match` or methods: `.is_some()`, `.is_none()`, `.unwrap_or(default)`"
+                }
                 Type::Map(_, _) => "use `.get(key)` (returns Maybe<V>) or `.keys()`",
                 Type::List(_) => "use `xs[i]` or methods like `.first()`, `.last()`, `.len()`",
                 Type::Set(_) => "use `.contains(x)`, `.len()`, or `.to_list()`",
@@ -2335,21 +2689,33 @@ impl Checker {
                 Type::Channel(_) => "use `.send(x)`, `.recv()`, `.try_recv()`, `.close()`",
                 Type::Task => "use `.join()` or `.is_done()`",
                 Type::TcpListener => "use `.accept()` or `.local_addr()`",
-                Type::TcpStream => "use `.read_line()`, `.read_all()`, `.write_str(s)`, or `.close()`",
+                Type::TcpStream => {
+                    "use `.read_line()`, `.read_all()`, `.write_str(s)`, or `.close()`"
+                }
                 Type::HttpRes => "use `.status()`, `.body()`, `.header(name)`, or `.json()`",
                 _ => "field access `.name` works on structs only",
             };
             return Err(self.attach_file(
-                FerriteError::new("E010", format!("{} has no fields", ty.tstr()), span.line, span.col)
-                    .fix(fix)
-                    .rule("§4"),
+                FerriteError::new(
+                    "E010",
+                    format!("{} has no fields", ty.tstr()),
+                    span.line,
+                    span.col,
+                )
+                .fix(fix)
+                .rule("§4"),
             ));
         };
         let Some(TopItem::Struct(st)) = self.items.get(sname).cloned() else {
             return Err(self.attach_file(
-                FerriteError::new("E010", format!("{} has no fields", ty.tstr()), span.line, span.col)
-                    .fix("field access `.name` works on structs only")
-                    .rule("§4"),
+                FerriteError::new(
+                    "E010",
+                    format!("{} has no fields", ty.tstr()),
+                    span.line,
+                    span.col,
+                )
+                .fix("field access `.name` works on structs only")
+                .rule("§4"),
             ));
         };
         let Some((_, fty)) = st.fields.iter().find(|(f, _)| f == name) else {
@@ -2361,9 +2727,14 @@ impl Checker {
                 sug.trim().to_string()
             };
             return Err(self.attach_file(
-                FerriteError::new("E011", format!("`{}` has no field `{}`", sname, name), span.line, span.col)
-                    .fix(fix)
-                    .rule("§4"),
+                FerriteError::new(
+                    "E011",
+                    format!("`{}` has no field `{}`", sname, name),
+                    span.line,
+                    span.col,
+                )
+                .fix(fix)
+                .rule("§4"),
             ));
         };
         self.record_hover(name_span, format!("{}.{}: {}", sname, name, fty.tstr()));
@@ -2385,9 +2756,14 @@ impl Checker {
                 _ => "indexing `xs[i]` works on List<T> only",
             };
             return Err(self.attach_file(
-                FerriteError::new("E010", format!("cannot index {}", ty.tstr()), span.line, span.col)
-                    .fix(fix)
-                    .rule("§8"),
+                FerriteError::new(
+                    "E010",
+                    format!("cannot index {}", ty.tstr()),
+                    span.line,
+                    span.col,
+                )
+                .fix(fix)
+                .rule("§8"),
             ));
         };
         let (it, ic) = self.expr(index)?;
@@ -2409,14 +2785,24 @@ impl Checker {
         if op == "and" || op == "or" {
             if lt != Type::Bool || rt != Type::Bool {
                 return Err(self.attach_file(
-                    FerriteError::new("E016", format!("`{}` needs Bool on both sides", op), span.line, span.col)
-                        .fix("compare explicitly, e.g. `n > 0 and n < 10`")
-                        .rule("§7"),
+                    FerriteError::new(
+                        "E016",
+                        format!("`{}` needs Bool on both sides", op),
+                        span.line,
+                        span.col,
+                    )
+                    .fix("compare explicitly, e.g. `n > 0 and n < 10`")
+                    .rule("§7"),
                 ));
             }
             return Ok((
                 Type::Bool,
-                format!("(({}) {} ({}))", lc, if op == "and" { "&&" } else { "||" }, rc),
+                format!(
+                    "(({}) {} ({}))",
+                    lc,
+                    if op == "and" { "&&" } else { "||" },
+                    rc
+                ),
             ));
         }
         if lt != rt {
@@ -2457,9 +2843,14 @@ impl Checker {
                 }
                 if !lt.comparable() {
                     return Err(self.attach_file(
-                        FerriteError::new("E010", format!("{} cannot be compared", lt.tstr()), span.line, span.col)
-                            .fix("compare fields or elements one at a time")
-                            .rule("§7"),
+                        FerriteError::new(
+                            "E010",
+                            format!("{} cannot be compared", lt.tstr()),
+                            span.line,
+                            span.col,
+                        )
+                        .fix("compare fields or elements one at a time")
+                        .rule("§7"),
                     ));
                 }
                 Ok((Type::Bool, format!("(({}) {} ({}))", lc, op, rc)))
@@ -2467,9 +2858,14 @@ impl Checker {
             "<" | "<=" | ">" | ">=" => {
                 if !matches!(lt, Type::Int | Type::Float | Type::Str) {
                     return Err(self.attach_file(
-                        FerriteError::new("E010", format!("{} cannot be ordered", lt.tstr()), span.line, span.col)
-                            .fix("only Int, Float and Str support < <= > >=")
-                            .rule("§7"),
+                        FerriteError::new(
+                            "E010",
+                            format!("{} cannot be ordered", lt.tstr()),
+                            span.line,
+                            span.col,
+                        )
+                        .fix("only Int, Float and Str support < <= > >=")
+                        .rule("§7"),
                     ));
                 }
                 Ok((Type::Bool, format!("(({}) {} ({}))", lc, op, rc)))
@@ -2484,17 +2880,27 @@ impl Checker {
                     return Ok((lt, format!("(({}) + ({}))", lc, rc)));
                 }
                 Err(self.attach_file(
-                    FerriteError::new("E010", format!("`+` does not work on {}", lt.tstr()), span.line, span.col)
-                        .fix("+ works on Int, Float and Str (concatenation)")
-                        .rule("§7"),
+                    FerriteError::new(
+                        "E010",
+                        format!("`+` does not work on {}", lt.tstr()),
+                        span.line,
+                        span.col,
+                    )
+                    .fix("+ works on Int, Float and Str (concatenation)")
+                    .rule("§7"),
                 ))
             }
             "-" | "*" | "/" => {
                 if !matches!(lt, Type::Int | Type::Float) {
                     return Err(self.attach_file(
-                        FerriteError::new("E010", format!("`{}` does not work on {}", op, lt.tstr()), span.line, span.col)
-                            .fix(format!("`{}` works on Int and Float only", op))
-                            .rule("§7"),
+                        FerriteError::new(
+                            "E010",
+                            format!("`{}` does not work on {}", op, lt.tstr()),
+                            span.line,
+                            span.col,
+                        )
+                        .fix(format!("`{}` works on Int and Float only", op))
+                        .rule("§7"),
                     ));
                 }
                 Ok((lt, format!("(({}) {} ({}))", lc, op, rc)))
@@ -2502,9 +2908,14 @@ impl Checker {
             "%" => {
                 if lt != Type::Int {
                     return Err(self.attach_file(
-                        FerriteError::new("E010", format!("`%` does not work on {}", lt.tstr()), span.line, span.col)
-                            .fix("% (remainder) works on Int only")
-                            .rule("§7"),
+                        FerriteError::new(
+                            "E010",
+                            format!("`%` does not work on {}", lt.tstr()),
+                            span.line,
+                            span.col,
+                        )
+                        .fix("% (remainder) works on Int only")
+                        .rule("§7"),
                     ));
                 }
                 Ok((Type::Int, format!("(({}) % ({}))", lc, rc)))
@@ -2518,7 +2929,12 @@ impl Checker {
         }
     }
 
-    fn ex_un(&mut self, span: Span, op: &str, inner: &Expr) -> Result<(Type, String), FerriteError> {
+    fn ex_un(
+        &mut self,
+        span: Span,
+        op: &str,
+        inner: &Expr,
+    ) -> Result<(Type, String), FerriteError> {
         let (t, c) = self.expr(inner)?;
         if op == "not" {
             if t != Type::Bool {
@@ -2532,7 +2948,12 @@ impl Checker {
         Ok((t, format!("(-({}))", c)))
     }
 
-    fn ex_try(&mut self, span: Span, inner: &Expr, kw_span: Span) -> Result<(Type, String), FerriteError> {
+    fn ex_try(
+        &mut self,
+        span: Span,
+        inner: &Expr,
+        kw_span: Span,
+    ) -> Result<(Type, String), FerriteError> {
         if !self.cur_throws {
             return Err(self.attach_file(
                 FerriteError::new("E008", "`try` outside a `throws` function", span.line, span.col)
@@ -2549,9 +2970,14 @@ impl Checker {
         self.allow_throws = prev;
         let (t, c) = res?;
         if !threw {
-            let mut err = FerriteError::new("E030", "`try` on a call that cannot fail", span.line, span.col)
-                .fix("remove `try` — this call never throws")
-                .rule("§6");
+            let mut err = FerriteError::new(
+                "E030",
+                "`try` on a call that cannot fail",
+                span.line,
+                span.col,
+            )
+            .fix("remove `try` — this call never throws")
+            .rule("§6");
             if self.cur_file.is_none() {
                 let (end_l, end_c) = expr_start_pos(inner);
                 err = err.with_auto_fix(AutoFix {
@@ -2587,9 +3013,14 @@ impl Checker {
         let (t, c) = res?;
         if !threw {
             return Err(self.attach_file(
-                FerriteError::new("E030", "`catch` on a call that cannot fail", span.line, span.col)
-                    .fix("remove `catch` — this call never throws")
-                    .rule("§6"),
+                FerriteError::new(
+                    "E030",
+                    "`catch` on a call that cannot fail",
+                    span.line,
+                    span.col,
+                )
+                .fix("remove `catch` — this call never throws")
+                .rule("§6"),
             ));
         }
         self.push_scope();
@@ -2610,12 +3041,20 @@ impl Checker {
             err_col,
         )?;
         let (ft, fc) = self.expr(fallback)?;
-        let ft = self.expect_type(&ft, &t, fallback.span, "the catch fallback must match the success type")?;
+        let ft = self.expect_type(
+            &ft,
+            &t,
+            fallback.span,
+            "the catch fallback must match the success type",
+        )?;
         self.consume(fallback, &ft)?;
         self.pop_scope();
         Ok((
             t,
-            format!("match ({}) {{ Ok(__ferrite_ok) => __ferrite_ok, Err({}) => ({}) }}", c, errname, fc),
+            format!(
+                "match ({}) {{ Ok(__ferrite_ok) => __ferrite_ok, Err({}) => ({}) }}",
+                c, errname, fc
+            ),
         ))
     }
 
@@ -2672,7 +3111,10 @@ impl Checker {
             }
             if let Some(parent_outer) = self.spawn_outer_scopes {
                 if si < parent_outer
-                    && !self.spawn_captures.iter().any(|(s, n)| *s == si && n == &name)
+                    && !self
+                        .spawn_captures
+                        .iter()
+                        .any(|(s, n)| *s == si && n == &name)
                 {
                     self.spawn_captures.push((si, name));
                 }
@@ -2680,7 +3122,10 @@ impl Checker {
         }
         Ok((
             Type::Task,
-            format!("__FerriteTask::from_handle(std::thread::spawn(move || {{\n{}\n    }}))", body_code),
+            format!(
+                "__FerriteTask::from_handle(std::thread::spawn(move || {{\n{}\n    }}))",
+                body_code
+            ),
         ))
     }
 
@@ -2695,7 +3140,10 @@ impl Checker {
         let (ename, vdef, builtin_kind): (String, Vec<(String, Vec<Type>)>, u8) = match &ty {
             Type::Maybe(inner) => (
                 "Maybe".into(),
-                vec![("Some".into(), vec![(**inner).clone()]), ("None".into(), vec![])],
+                vec![
+                    ("Some".into(), vec![(**inner).clone()]),
+                    ("None".into(), vec![]),
+                ],
                 1,
             ),
             Type::Json => {
@@ -2755,7 +3203,10 @@ impl Checker {
                             return Err(self.attach_file(
                                 FerriteError::new(
                                     "E010",
-                                    format!("pattern uses `{}`, but the value is `{}`", enum_name, ename),
+                                    format!(
+                                        "pattern uses `{}`, but the value is `{}`",
+                                        enum_name, ename
+                                    ),
                                     pline,
                                     pcol,
                                 )
@@ -2825,7 +3276,14 @@ impl Checker {
                             if binds.is_empty() {
                                 "None".into()
                             } else {
-                                format!("Some({})", binds.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", "))
+                                format!(
+                                    "Some({})",
+                                    binds
+                                        .iter()
+                                        .map(|b| b.0.as_str())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )
                             }
                         } else if builtin_kind == 2 {
                             if binds.is_empty() {
@@ -2834,7 +3292,11 @@ impl Checker {
                                 format!(
                                     "__FerriteJson::{}({})",
                                     variant,
-                                    binds.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ")
+                                    binds
+                                        .iter()
+                                        .map(|b| b.0.as_str())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
                                 )
                             }
                         } else if binds.is_empty() {
@@ -2844,7 +3306,11 @@ impl Checker {
                                 "{}::{}({})",
                                 ename,
                                 variant,
-                                binds.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ")
+                                binds
+                                    .iter()
+                                    .map(|b| b.0.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
                             )
                         };
                         (pc, binds.clone(), ptypes.clone())
@@ -2889,9 +3355,12 @@ impl Checker {
             self.pop_scope();
             result_ty = Some(match result_ty {
                 None => at,
-                Some(prev) => {
-                    self.expect_type(&at, &prev, arm_span, "all match arms must have the same type")?
-                }
+                Some(prev) => self.expect_type(
+                    &at,
+                    &prev,
+                    arm_span,
+                    "all match arms must have the same type",
+                )?,
             });
             let arm_moves = self.snapshot();
             self.restore(&snap);
@@ -2904,7 +3373,8 @@ impl Checker {
         }
 
         if !has_wild {
-            let missing: Vec<&(String, Vec<Type>)> = vdef.iter().filter(|(v, _)| !seen.contains(v)).collect();
+            let missing: Vec<&(String, Vec<Type>)> =
+                vdef.iter().filter(|(v, _)| !seen.contains(v)).collect();
             if !missing.is_empty() {
                 let mnames: Vec<&str> = missing.iter().map(|(v, _)| v.as_str()).collect();
                 let stubs: Vec<String> = missing
@@ -2913,7 +3383,10 @@ impl Checker {
                         if ps.is_empty() {
                             format!("{}.{} => ...", ename, v)
                         } else {
-                            let ns = (0..ps.len()).map(|i| format!("v{}", i + 1)).collect::<Vec<_>>().join(", ");
+                            let ns = (0..ps.len())
+                                .map(|i| format!("v{}", i + 1))
+                                .collect::<Vec<_>>()
+                                .join(", ");
                             format!("{}.{}({}) => ...", ename, v, ns)
                         }
                     })
@@ -2926,19 +3399,27 @@ impl Checker {
                         span.col,
                     )
                     .why("every variant must be handled; there is no implicit default")
-                    .fix(format!("add arms: {}   (or a catch-all `_ => ...`)", stubs.join(", ")))
+                    .fix(format!(
+                        "add arms: {}   (or a catch-all `_ => ...`)",
+                        stubs.join(", ")
+                    ))
                     .rule("§7"),
                 ));
             }
         }
 
         let res = self.concrete(result_ty.unwrap_or(Type::Unit), span)?;
-        Ok((res, format!("match ({}) {{ {} }}", code, arm_codes.join(" "))))
+        Ok((
+            res,
+            format!("match ({}) {{ {} }}", code, arm_codes.join(" ")),
+        ))
     }
 
     fn non_enum_match_err(&self, ty: &Type, span: Span) -> FerriteError {
         let fix = match ty {
-            Type::Map(_, _) => "use if/else for maps, or `.get(key)` which returns a Maybe you can match",
+            Type::Map(_, _) => {
+                "use if/else for maps, or `.get(key)` which returns a Maybe you can match"
+            }
             Type::List(_) => "use if/else for lists; match works on enum values and Maybe",
             _ => "match works on enum values and Maybe; use if/else for other types",
         };
@@ -2974,9 +3455,14 @@ impl Checker {
                 sug.trim().to_string()
             };
             return Err(self.attach_file(
-                FerriteError::new("E011", format!("unknown struct `{}`", name), span.line, span.col)
-                    .fix(fix)
-                    .rule("§4"),
+                FerriteError::new(
+                    "E011",
+                    format!("unknown struct `{}`", name),
+                    span.line,
+                    span.col,
+                )
+                .fix(fix)
+                .rule("§4"),
             ));
         };
         let want: HashMap<&str, &Type> = st.fields.iter().map(|(f, t)| (f.as_str(), t)).collect();
@@ -3040,7 +3526,10 @@ impl Checker {
             self.consume(fexpr, &t)?;
             codes.push(format!("{}: ({})", fname, c));
         }
-        Ok((Type::User(name.to_string()), format!("{} {{ {} }}", name, codes.join(", "))))
+        Ok((
+            Type::User(name.to_string()),
+            format!("{} {{ {} }}", name, codes.join(", ")),
+        ))
     }
 
     // ---- methods (the entire stdlib surface)
@@ -3071,15 +3560,25 @@ impl Checker {
                 if name == "clone" && args.is_empty() {
                     return Ok((rt, format!("({}).clone()", rc)));
                 }
-                let first_v = en.variants.first().map(|(v, _)| v.as_str()).unwrap_or("Variant");
+                let first_v = en
+                    .variants
+                    .first()
+                    .map(|(v, _)| v.as_str())
+                    .unwrap_or("Variant");
                 return Err(self.attach_file(
                     FerriteError::new(
                         "E012",
-                        format!("enums have no methods except clone; read `{}` with `match`", ename),
+                        format!(
+                            "enums have no methods except clone; read `{}` with `match`",
+                            ename
+                        ),
                         span.line,
                         span.col,
                     )
-                    .fix(format!("match value {{ {}.{} => ..., ... }}", ename, first_v))
+                    .fix(format!(
+                        "match value {{ {}.{} => ..., ... }}",
+                        ename, first_v
+                    ))
                     .rule("§7"),
                 ));
             }
@@ -3090,7 +3589,10 @@ impl Checker {
             if rt.is_copy() && name == "clone" {
                 let mut err = FerriteError::new(
                     "E012",
-                    format!("{} copies automatically; `.clone()` is unnecessary", rt.tstr()),
+                    format!(
+                        "{} copies automatically; `.clone()` is unnecessary",
+                        rt.tstr()
+                    ),
                     span.line,
                     span.col,
                 )
@@ -3147,7 +3649,8 @@ impl Checker {
                     let matches = close_matches(name, &avail, 2, 0.58);
                     if matches.len() == 1
                         || (matches.len() == 2
-                            && similarity(name, &matches[0]) - similarity(name, &matches[1]) >= 0.12)
+                            && similarity(name, &matches[0]) - similarity(name, &matches[1])
+                                >= 0.12)
                     {
                         Some(matches[0].clone())
                     } else {
@@ -3175,7 +3678,11 @@ impl Checker {
                 "{}.{}({}) -> {}{}",
                 rt.tstr(),
                 spec.name,
-                spec.atypes.iter().map(|t| t.tstr()).collect::<Vec<_>>().join(", "),
+                spec.atypes
+                    .iter()
+                    .map(|t| t.tstr())
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 spec.ret.tstr(),
                 if spec.throws { " throws" } else { "" }
             ),
@@ -3185,13 +3692,22 @@ impl Checker {
             let sig = format!(
                 ".{}({}) -> {}",
                 name,
-                spec.atypes.iter().map(|t| t.tstr()).collect::<Vec<_>>().join(", "),
+                spec.atypes
+                    .iter()
+                    .map(|t| t.tstr())
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 spec.ret.tstr()
             );
             return Err(self.attach_file(
                 FerriteError::new(
                     "E013",
-                    format!("`{}` takes {} argument(s), got {}", name, spec.atypes.len(), args.len()),
+                    format!(
+                        "`{}` takes {} argument(s), got {}",
+                        name,
+                        spec.atypes.len(),
+                        args.len()
+                    ),
                     span.line,
                     span.col,
                 )
@@ -3249,9 +3765,14 @@ impl Checker {
         if name == "Null" {
             if !args.is_empty() {
                 return Err(self.attach_file(
-                    FerriteError::new("E013", "`Json.Null` takes no arguments", span.line, span.col)
-                        .fix("write `Json.Null`")
-                        .rule("§3"),
+                    FerriteError::new(
+                        "E013",
+                        "`Json.Null` takes no arguments",
+                        span.line,
+                        span.col,
+                    )
+                    .fix("write `Json.Null`")
+                    .rule("§3"),
                 ));
             }
             return Ok((Type::Json, "__FerriteJson::Null".into()));
@@ -3267,7 +3788,14 @@ impl Checker {
         let Some(want) = expected else {
             let sug = suggest(
                 name,
-                &["Null".into(), "Bool".into(), "Num".into(), "Str".into(), "Arr".into(), "Obj".into()],
+                &[
+                    "Null".into(),
+                    "Bool".into(),
+                    "Num".into(),
+                    "Str".into(),
+                    "Arr".into(),
+                    "Obj".into(),
+                ],
             );
             let fix = if sug.is_empty() {
                 "use Json.Null, Json.Bool(b), Json.Num(f), Json.Str(s), Json.Arr(xs), or Json.Obj(m)".into()
@@ -3275,20 +3803,35 @@ impl Checker {
                 sug.trim().to_string()
             };
             return Err(self.attach_file(
-                FerriteError::new("E011", format!("`Json` has no variant `{}`", name), span.line, span.col)
-                    .fix(fix)
-                    .rule("§3"),
+                FerriteError::new(
+                    "E011",
+                    format!("`Json` has no variant `{}`", name),
+                    span.line,
+                    span.col,
+                )
+                .fix(fix)
+                .rule("§3"),
             ));
         };
         if args.len() != 1 {
             return Err(self.attach_file(
-                FerriteError::new("E013", format!("`Json.{}` takes 1 value", name), span.line, span.col)
-                    .fix(format!("write `Json.{}({})`", name, want.tstr()))
-                    .rule("§3"),
+                FerriteError::new(
+                    "E013",
+                    format!("`Json.{}` takes 1 value", name),
+                    span.line,
+                    span.col,
+                )
+                .fix(format!("write `Json.{}({})`", name, want.tstr()))
+                .rule("§3"),
             ));
         }
         let (t, c) = self.expr(&args[0])?;
-        let t = self.expect_type(&t, &want, args[0].span, &format!("payload of Json.{}", name))?;
+        let t = self.expect_type(
+            &t,
+            &want,
+            args[0].span,
+            &format!("payload of Json.{}", name),
+        )?;
         self.consume(&args[0], &t)?;
         Ok((Type::Json, format!("__FerriteJson::{}({})", name, c)))
     }
@@ -3329,9 +3872,14 @@ impl Checker {
             sug.trim().to_string()
         };
         Err(self.attach_file(
-            FerriteError::new("E011", format!("`Maybe` has no variant `{}`", name), span.line, span.col)
-                .fix(fix)
-                .rule("§3"),
+            FerriteError::new(
+                "E011",
+                format!("`Maybe` has no variant `{}`", name),
+                span.line,
+                span.col,
+            )
+            .fix(fix)
+            .rule("§3"),
         ))
     }
 
@@ -3344,7 +3892,11 @@ impl Checker {
                     format!(
                         ".{}({}) -> {}{}",
                         s.name,
-                        s.atypes.iter().map(|t| t.tstr()).collect::<Vec<_>>().join(", "),
+                        s.atypes
+                            .iter()
+                            .map(|t| t.tstr())
+                            .collect::<Vec<_>>()
+                            .join(", "),
                         s.ret.tstr(),
                         if s.throws { " throws" } else { "" }
                     ),
@@ -3438,7 +3990,11 @@ impl Checker {
                         throws: true,
                         consumes_args: false,
                     },
-                    MethodSpec::throws("slice", vec![Type::Int, Type::Int], Type::list(inner.clone())),
+                    MethodSpec::throws(
+                        "slice",
+                        vec![Type::Int, Type::Int],
+                        Type::list(inner.clone()),
+                    ),
                     MethodSpec::mut_ro("clear", vec![], Type::Unit),
                     clone_spec(rt),
                     MethodSpec::ro("first", vec![], Type::maybe(inner.clone())),
@@ -3519,7 +4075,11 @@ impl Checker {
                         throws: false,
                         consumes_args: true,
                     },
-                    MethodSpec::ro("get", vec![Type::handle(inner.clone())], Type::maybe(inner.clone())),
+                    MethodSpec::ro(
+                        "get",
+                        vec![Type::handle(inner.clone())],
+                        Type::maybe(inner.clone()),
+                    ),
                     MethodSpec {
                         name: "set",
                         atypes: vec![Type::handle(inner.clone()), inner.clone()],
@@ -3545,7 +4105,11 @@ impl Checker {
                     MethodSpec::ro("as_int", vec![], Type::maybe(Type::Int)),
                     MethodSpec::ro("as_str", vec![], Type::maybe(Type::Str)),
                     MethodSpec::ro("as_arr", vec![], Type::maybe(Type::list(Type::Json))),
-                    MethodSpec::ro("as_obj", vec![], Type::maybe(Type::map(Type::Str, Type::Json))),
+                    MethodSpec::ro(
+                        "as_obj",
+                        vec![],
+                        Type::maybe(Type::map(Type::Str, Type::Json)),
+                    ),
                     MethodSpec::ro("get", vec![Type::Str], Type::maybe(Type::Json)),
                     MethodSpec::ro("at", vec![Type::Int], Type::maybe(Type::Json)),
                     MethodSpec::ro("to_str", vec![], Type::Str),

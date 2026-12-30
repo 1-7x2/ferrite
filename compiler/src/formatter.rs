@@ -4,8 +4,8 @@
 use crate::lexer::is_keyword;
 
 const SYMBOLS: &[&str] = &[
-    "->", "=>", "==", "!=", "<=", ">=", "{", "}", "(", ")", "[", "]", ",", ":", ".", "=", "<",
-    ">", "+", "-", "*", "/", "%", ";",
+    "->", "=>", "==", "!=", "<=", ">=", "{", "}", "(", ")", "[", "]", ",", ":", ".", "=", "<", ">",
+    "+", "-", "*", "/", "%", ";",
 ];
 const TYPE_CTORS: &[&str] = &["List", "Map", "Maybe", "Set", "Arena", "Handle", "Channel"];
 const BINARY_OPS: &[&str] = &[
@@ -293,8 +293,14 @@ pub fn format_source(raw_src: &str) -> String {
             leading_closers += 1;
         }
         let indent = (depth - leading_closers).max(0) as usize;
-        let opens = toks.iter().filter(|t| t.kind == "sym" && t.val == "{").count() as isize;
-        let closes = toks.iter().filter(|t| t.kind == "sym" && t.val == "}").count() as isize;
+        let opens = toks
+            .iter()
+            .filter(|t| t.kind == "sym" && t.val == "{")
+            .count() as isize;
+        let closes = toks
+            .iter()
+            .filter(|t| t.kind == "sym" && t.val == "}")
+            .count() as isize;
         depth = (depth + opens - closes).max(0);
         let mut code = format_code_tokens(&toks);
         if let Some(c) = comment {

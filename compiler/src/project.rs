@@ -62,7 +62,11 @@ pub fn init_project(target_dir: &Path, name_override: Option<&str>) -> Result<Pa
     fs::create_dir_all(target_dir.join("src")).map_err(|e| e.to_string())?;
     let pkg_name = name_override
         .map(|s| s.to_string())
-        .or_else(|| target_dir.file_name().map(|s| s.to_string_lossy().into_owned()))
+        .or_else(|| {
+            target_dir
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+        })
         .unwrap_or_else(|| "ferrite_app".into());
 
     let toml_path = target_dir.join("ferrite.toml");

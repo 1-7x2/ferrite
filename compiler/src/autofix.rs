@@ -63,7 +63,10 @@ pub fn autofix_source(
     loader: &dyn ModuleLoader,
     max_rounds: usize,
 ) -> AutoFixOutcome {
-    let mut cur = src.strip_prefix('\u{feff}').unwrap_or(src).replace("\r\n", "\n");
+    let mut cur = src
+        .strip_prefix('\u{feff}')
+        .unwrap_or(src)
+        .replace("\r\n", "\n");
     let mut applied = Vec::new();
 
     for _ in 0..max_rounds {

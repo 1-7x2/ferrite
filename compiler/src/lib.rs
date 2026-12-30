@@ -1,3 +1,5 @@
+#![allow(clippy::result_large_err)]
+
 pub mod ast;
 pub mod autofix;
 pub mod checker;
@@ -95,9 +97,15 @@ fn main() {
     print(s.lenght());
 }
 "#;
-        let loader = MemoryLoader { files: HashMap::new() };
+        let loader = MemoryLoader {
+            files: HashMap::new(),
+        };
         let res = autofix_source(messy, "messy.fer", CompileMode::Program, &loader, 16);
-        assert!(res.remaining_error.is_none(), "err: {:?}", res.remaining_error);
+        assert!(
+            res.remaining_error.is_none(),
+            "err: {:?}",
+            res.remaining_error
+        );
         assert!(res.source.contains("# rust-style comment"));
         assert!(res.source.contains("let mut x = 1"));
         assert!(res.source.contains("s.clone()"));
@@ -144,8 +152,13 @@ fn main() {
         cyc.insert("a.fer".into(), "import \"b.fer\"\n".into());
         cyc.insert("b.fer".into(), "import \"a.fer\"\n".into());
         let cyc_loader = MemoryLoader { files: cyc };
-        let err = compile_with_loader("import \"a.fer\"\nfn main() {}\n", "main.fer", CompileMode::Program, &cyc_loader)
-            .unwrap_err();
+        let err = compile_with_loader(
+            "import \"a.fer\"\nfn main() {}\n",
+            "main.fer",
+            CompileMode::Program,
+            &cyc_loader,
+        )
+        .unwrap_err();
         assert_eq!(err.code, "E034");
     }
 
@@ -185,9 +198,15 @@ fn main() {
     println!(show(Color::Red, opt.unwrap_or(0)));
 }
 "#;
-        let loader = MemoryLoader { files: HashMap::new() };
+        let loader = MemoryLoader {
+            files: HashMap::new(),
+        };
         let res = autofix_source(rust_ish, "rustish.fer", CompileMode::Program, &loader, 24);
-        assert!(res.remaining_error.is_none(), "remaining err: {:?}", res.remaining_error);
+        assert!(
+            res.remaining_error.is_none(),
+            "remaining err: {:?}",
+            res.remaining_error
+        );
         assert!(res.source.contains("Color.Red"));
         assert!(res.source.contains("xs.push("));
         assert!(res.source.contains("Maybe.Some("));
@@ -320,9 +339,15 @@ fn main() throws {
     print(x)
 }
 "#;
-        let loader = MemoryLoader { files: HashMap::new() };
+        let loader = MemoryLoader {
+            files: HashMap::new(),
+        };
         let w = lint_with_loader(src, "deadlock.fer", &loader).expect("valid syntax");
-        assert!(w.iter().any(|x| x.code == "W001"), "expected W001, got {:?}", w);
+        assert!(
+            w.iter().any(|x| x.code == "W001"),
+            "expected W001, got {:?}",
+            w
+        );
 
         let src2 = r#"
 fn main() {
@@ -337,9 +362,21 @@ fn main() {
 }
 "#;
         let w2 = lint_with_loader(src2, "misc.fer", &loader).expect("valid syntax");
-        assert!(w2.iter().any(|x| x.code == "W002"), "expected W002, got {:?}", w2);
-        assert!(w2.iter().any(|x| x.code == "W003"), "expected W003, got {:?}", w2);
-        assert!(w2.iter().any(|x| x.code == "W004"), "expected W004, got {:?}", w2);
+        assert!(
+            w2.iter().any(|x| x.code == "W002"),
+            "expected W002, got {:?}",
+            w2
+        );
+        assert!(
+            w2.iter().any(|x| x.code == "W003"),
+            "expected W003, got {:?}",
+            w2
+        );
+        assert!(
+            w2.iter().any(|x| x.code == "W004"),
+            "expected W004, got {:?}",
+            w2
+        );
     }
 
     #[test]

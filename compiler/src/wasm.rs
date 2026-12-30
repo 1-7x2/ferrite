@@ -1,6 +1,8 @@
 //! Zero-dependency WebAssembly C-ABI bridge for the browser Ferrite Playground.
 //! Compiles with `cargo build --lib --target wasm32-unknown-unknown --release`.
 
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::slice;
@@ -118,7 +120,11 @@ pub extern "C" fn wasm_autofix(ptr: *const u8, len: usize) -> usize {
         "{{\"source\": {}, \"applied\": [{}], \"clean\": {}, \"error\": {}}}",
         json_str(&outcome.source),
         applied_json.join(", "),
-        if outcome.remaining_error.is_none() { "true" } else { "false" },
+        if outcome.remaining_error.is_none() {
+            "true"
+        } else {
+            "false"
+        },
         err_part
     );
     store_result(out)

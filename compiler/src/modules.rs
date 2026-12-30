@@ -175,22 +175,17 @@ fn load_recursive(
                         imp.span.line,
                         imp.span.col,
                     )
-                    .why(format!("looked for `{}` relative to `{}`", target, display_path))
+                    .why(format!(
+                        "looked for `{}` relative to `{}`",
+                        target, display_path
+                    ))
                     .fix("check the file path and make sure the `.fer` file exists")
                     .rule("§11")
                     .with_file(display_path)
                 })?;
                 sources.insert(target.clone(), mod_src.clone());
                 load_recursive(
-                    &mod_src,
-                    &target,
-                    &target,
-                    false,
-                    loader,
-                    visited,
-                    stack,
-                    out_items,
-                    sources,
+                    &mod_src, &target, &target, false, loader, visited, stack, out_items, sources,
                 )?;
             }
             Item::Fn(mut f) => {

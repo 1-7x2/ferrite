@@ -10,7 +10,10 @@ use crate::compile_source_mode;
 use crate::diagnostics::VERSION;
 
 pub fn run_repl() -> i32 {
-    println!("Ferrite v{} REPL — type :help for commands, :quit to exit", VERSION);
+    println!(
+        "Ferrite v{} REPL — type :help for commands, :quit to exit",
+        VERSION
+    );
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut items: Vec<String> = Vec::new();

@@ -1,7 +1,7 @@
 //! Minimal zero-dependency JSON parser and serializer for the Ferrite LSP.
 
-use std::collections::HashMap;
 use crate::diagnostics::json_str;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
@@ -147,14 +147,38 @@ impl<'a> JParser<'a> {
                     return Err("unterminated escape".into());
                 }
                 match self.b[self.i] {
-                    b'"' => { out.push('"'); self.i += 1; }
-                    b'\\' => { out.push('\\'); self.i += 1; }
-                    b'/' => { out.push('/'); self.i += 1; }
-                    b'b' => { out.push('\u{0008}'); self.i += 1; }
-                    b'f' => { out.push('\u{000c}'); self.i += 1; }
-                    b'n' => { out.push('\n'); self.i += 1; }
-                    b'r' => { out.push('\r'); self.i += 1; }
-                    b't' => { out.push('\t'); self.i += 1; }
+                    b'"' => {
+                        out.push('"');
+                        self.i += 1;
+                    }
+                    b'\\' => {
+                        out.push('\\');
+                        self.i += 1;
+                    }
+                    b'/' => {
+                        out.push('/');
+                        self.i += 1;
+                    }
+                    b'b' => {
+                        out.push('\u{0008}');
+                        self.i += 1;
+                    }
+                    b'f' => {
+                        out.push('\u{000c}');
+                        self.i += 1;
+                    }
+                    b'n' => {
+                        out.push('\n');
+                        self.i += 1;
+                    }
+                    b'r' => {
+                        out.push('\r');
+                        self.i += 1;
+                    }
+                    b't' => {
+                        out.push('\t');
+                        self.i += 1;
+                    }
                     b'u' => {
                         self.i += 1;
                         if self.i + 4 > self.b.len() {
@@ -210,7 +234,10 @@ impl<'a> JParser<'a> {
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.i += 1,
-                Some(b']') => { self.i += 1; return Ok(Json::Arr(items)); }
+                Some(b']') => {
+                    self.i += 1;
+                    return Ok(Json::Arr(items));
+                }
                 _ => return Err("expected , or ]".into()),
             }
         }
@@ -237,7 +264,10 @@ impl<'a> JParser<'a> {
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.i += 1,
-                Some(b'}') => { self.i += 1; return Ok(Json::Obj(map)); }
+                Some(b'}') => {
+                    self.i += 1;
+                    return Ok(Json::Obj(map));
+                }
                 _ => return Err("expected , or }".into()),
             }
         }

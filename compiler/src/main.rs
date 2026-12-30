@@ -17,10 +17,15 @@ use ferrite_core::project::{discover_test_files, find_manifest, init_project};
 use ferrite_core::repl::run_repl;
 
 fn usage() {
-    eprintln!("ferrite {} — small-model-friendly language compiling to safe Rust", VERSION);
+    eprintln!(
+        "ferrite {} — small-model-friendly language compiling to safe Rust",
+        VERSION
+    );
     eprintln!();
     eprintln!("Usage:");
-    eprintln!("  ferrite init [dir]                         scaffold a Ferrite project (ferrite.toml)");
+    eprintln!(
+        "  ferrite init [dir]                         scaffold a Ferrite project (ferrite.toml)"
+    );
     eprintln!("  ferrite check [--json] [file.fer]          parse + check without rustc (uses ferrite.toml if omitted)");
     eprintln!("  ferrite build [-o out.rs] [file.fer]       emit safe Rust source");
     eprintln!("  ferrite run [file.fer] [-- args...]        transpile, rustc -O, execute");
@@ -28,7 +33,9 @@ fn usage() {
     eprintln!("  ferrite fmt [--check|--stdout] <file.fer>  canonical formatter");
     eprintln!("  ferrite fix [--check|--stdout|--json] <file.fer>");
     eprintln!("                                             apply deterministic auto-fixes");
-    eprintln!("  ferrite lint [--json] [file.fer]           static concurrency, loop & clone linter");
+    eprintln!(
+        "  ferrite lint [--json] [file.fer]           static concurrency, loop & clone linter"
+    );
     eprintln!("  ferrite lsp                                stdio Language Server (JSON-RPC)");
     eprintln!("  ferrite repl                               interactive REPL");
     eprintln!("  ferrite gbnf [-o out.gbnf]                 print GBNF grammar for llama.cpp");
@@ -158,7 +165,11 @@ fn cmd_lint(args: &[String]) -> i32 {
                 }
                 eprintln!("{} warning(s) found", warnings.len());
             }
-            if warnings.is_empty() { 0 } else { 1 }
+            if warnings.is_empty() {
+                0
+            } else {
+                1
+            }
         }
         Err(err) => {
             if json_mode {
@@ -222,7 +233,10 @@ fn cmd_fmt(args: &[String]) -> i32 {
             return 3;
         }
     };
-    let clean_raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw).replace("\r\n", "\n");
+    let clean_raw = raw
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&raw)
+        .replace("\r\n", "\n");
     let formatted = format_source(&raw);
     if to_stdout {
         print!("{}", formatted);
@@ -400,7 +414,9 @@ fn cmd_compile(args: &[String], action: Action) -> i32 {
             if let Some(m) = find_manifest(&cwd) {
                 m.root.join(&m.entry).to_string_lossy().into_owned()
             } else {
-                eprintln!("error: command needs a .fer file (or a ferrite.toml in the current project)");
+                eprintln!(
+                    "error: command needs a .fer file (or a ferrite.toml in the current project)"
+                );
                 return 2;
             }
         }
@@ -500,7 +516,10 @@ fn cmd_compile(args: &[String], action: Action) -> i32 {
     };
     if !cc.status.success() {
         let stderr = String::from_utf8_lossy(&cc.stderr);
-        eprintln!("error: rustc rejected generated code (transpiler bug):\n{}", stderr);
+        eprintln!(
+            "error: rustc rejected generated code (transpiler bug):\n{}",
+            stderr
+        );
         let _ = fs::remove_dir_all(&td);
         return 2;
     }
@@ -537,5 +556,9 @@ fn run_test_dir(dir: &Path) -> i32 {
         "\nworkspace tests: {} file(s) passed, {} failed",
         files_ok, files_fail
     );
-    if files_fail > 0 { 1 } else { 0 }
+    if files_fail > 0 {
+        1
+    } else {
+        0
+    }
 }

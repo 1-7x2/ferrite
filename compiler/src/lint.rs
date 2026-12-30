@@ -32,7 +32,7 @@ impl LintWarning {
         let pad = " ".repeat(self.col.saturating_sub(1));
         let numw = self.line.to_string().len();
         let sp = " ".repeat(numw);
-        vec![
+        [
             format!("warning[{}]: {}", self.code, self.message),
             format!("{}--> {}:{}:{}", sp, path, self.line, self.col),
             format!("{} |", sp),
@@ -139,7 +139,10 @@ fn lint_body(stmts: &[Stmt], out: &mut Vec<LintWarning>) {
 
     for (idx, s) in stmts.iter().enumerate() {
         // Only inspect non-loop, non-branching sequential statements for guaranteed soundness
-        if matches!(s.kind, StmtKind::While { .. } | StmtKind::For { .. } | StmtKind::If { .. }) {
+        if matches!(
+            s.kind,
+            StmtKind::While { .. } | StmtKind::For { .. } | StmtKind::If { .. }
+        ) {
             continue;
         }
         let mut clones_here = Vec::new();
@@ -177,7 +180,10 @@ fn lint_body(stmts: &[Stmt], out: &mut Vec<LintWarning>) {
 
 fn is_shared_handle_ctor(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Ctor { ty: Type::Channel(_), .. } => true,
+        ExprKind::Ctor {
+            ty: Type::Channel(_),
+            ..
+        } => true,
         ExprKind::Spawn { .. } => true,
         ExprKind::Try { expr, .. } | ExprKind::Catch { expr, .. } => is_shared_handle_ctor(expr),
         ExprKind::Call { callee, .. } => matches!(
@@ -197,14 +203,23 @@ fn collect_channel_info(
 ) {
     match &s.kind {
         StmtKind::Let { name, expr, .. } => {
-            if matches!(&expr.kind, ExprKind::Ctor { ty: Type::Channel(_), .. }) {
+            if matches!(
+                &expr.kind,
+                ExprKind::Ctor {
+                    ty: Type::Channel(_),
+                    ..
+                }
+            ) {
                 channels.insert(name.clone(), ChannelState::default());
                 shared.insert(name.clone());
                 *has_any = true;
             } else if is_shared_handle_ctor(expr) {
                 shared.insert(name.clone());
             }
-            if let ExprKind::Method { recv, name: mname, .. } = &expr.kind {
+            if let ExprKind::Method {
+                recv, name: mname, ..
+            } = &expr.kind
+            {
                 if mname == "clone" {
                     if let ExprKind::Ident(rn) = &recv.kind {
                         if channels.contains_key(rn) || shared.contains(rn) {
@@ -250,8 +265,16 @@ fn collect_channel_info(
 
 fn scan_expr_channels(e: &Expr, channels: &mut HashMap<String, ChannelState>, has_any: &mut bool) {
     match &e.kind {
-        ExprKind::Ctor { ty: Type::Channel(_), .. } => *has_any = true,
-        ExprKind::Method { recv, name, name_span, args } => {
+        ExprKind::Ctor {
+            ty: Type::Channel(_),
+            ..
+        } => *has_any = true,
+        ExprKind::Method {
+            recv,
+            name,
+            name_span,
+            args,
+        } => {
             if let ExprKind::Ident(rn) = &recv.kind {
                 if let Some(st) = channels.get_mut(rn) {
                     match name.as_str() {
@@ -337,7 +360,10 @@ fn scan_expr_channels(e: &Expr, channels: &mut HashMap<String, ChannelState>, ha
 
 fn check_detached_spawn(s: &Stmt, has_channel: bool, out: &mut Vec<LintWarning>) {
     match &s.kind {
-        StmtKind::ExprStmt(Expr { kind: ExprKind::Spawn { .. }, span }) if !has_channel => {
+        StmtKind::ExprStmt(Expr {
+            kind: ExprKind::Spawn { .. },
+            span,
+        }) if !has_channel => {
             out.push(LintWarning {
                 code: "W002".into(),
                 message: "detached `spawn` discards its `Task` handle with no `Channel` synchronization".into(),
@@ -348,13 +374,19 @@ fn check_detached_spawn(s: &Stmt, has_channel: bool, out: &mut Vec<LintWarning>)
             });
         }
         StmtKind::If { then, els, .. } => {
-            for st in then { check_detached_spawn(st, has_channel, out); }
+            for st in then {
+                check_detached_spawn(st, has_channel, out);
+            }
             if let Some(el) = els {
-                for st in el { check_detached_spawn(st, has_channel, out); }
+                for st in el {
+                    check_detached_spawn(st, has_channel, out);
+                }
             }
         }
         StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
-            for st in body { check_detached_spawn(st, has_channel, out); }
+            for st in body {
+                check_detached_spawn(st, has_channel, out);
+            }
         }
         _ => {}
     }
@@ -370,7 +402,8 @@ fn check_infinite_while(s: &Stmt, out: &mut Vec<LintWarning>) {
                     line: s.span.line,
                     col: s.span.col,
                     why: "this loop can never terminate normally".into(),
-                    fix: "add an exit condition (`break` / `return`), or use `while cond { ... }`".into(),
+                    fix: "add an exit condition (`break` / `return`), or use `while cond { ... }`"
+                        .into(),
                 });
             }
             for st in body {
@@ -378,13 +411,19 @@ fn check_infinite_while(s: &Stmt, out: &mut Vec<LintWarning>) {
             }
         }
         StmtKind::If { then, els, .. } => {
-            for st in then { check_infinite_while(st, out); }
+            for st in then {
+                check_infinite_while(st, out);
+            }
             if let Some(el) = els {
-                for st in el { check_infinite_while(st, out); }
+                for st in el {
+                    check_infinite_while(st, out);
+                }
             }
         }
         StmtKind::For { body, .. } => {
-            for st in body { check_infinite_while(st, out); }
+            for st in body {
+                check_infinite_while(st, out);
+            }
         }
         _ => {}
     }
@@ -395,14 +434,18 @@ fn body_can_exit_loop(stmts: &[Stmt]) -> bool {
         match &s.kind {
             StmtKind::Break | StmtKind::Return(_) | StmtKind::Throw(_) => return true,
             StmtKind::If { then, els, .. } => {
-                if body_can_exit_loop(then) || els.as_ref().map(|e| body_can_exit_loop(e)).unwrap_or(false) {
+                if body_can_exit_loop(then)
+                    || els.as_ref().map(|e| body_can_exit_loop(e)).unwrap_or(false)
+                {
                     return true;
                 }
             }
-            StmtKind::ExprStmt(e) | StmtKind::Let { expr: e, .. } | StmtKind::Assign { expr: e, .. } => {
-                if expr_can_exit_or_accept(e) {
-                    return true;
-                }
+            StmtKind::ExprStmt(e)
+            | StmtKind::Let { expr: e, .. }
+            | StmtKind::Assign { expr: e, .. }
+                if expr_can_exit_or_accept(e) =>
+            {
+                return true;
             }
             _ => {}
         }
@@ -412,8 +455,12 @@ fn body_can_exit_loop(stmts: &[Stmt]) -> bool {
 
 fn expr_can_exit_or_accept(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Method { name, recv, args, .. } => {
-            name == "accept" || expr_can_exit_or_accept(recv) || args.iter().any(expr_can_exit_or_accept)
+        ExprKind::Method {
+            name, recv, args, ..
+        } => {
+            name == "accept"
+                || expr_can_exit_or_accept(recv)
+                || args.iter().any(expr_can_exit_or_accept)
         }
         ExprKind::Try { expr, .. } | ExprKind::Catch { expr, .. } => expr_can_exit_or_accept(expr),
         ExprKind::Match { subject, arms } => {
@@ -443,33 +490,48 @@ fn find_ident_clones_in_stmt(s: &Stmt, out: &mut Vec<(String, usize, usize)>) {
 
 fn find_ident_clones_in_expr(e: &Expr, out: &mut Vec<(String, usize, usize)>) {
     match &e.kind {
-        ExprKind::Method { recv, name, name_span, args } => {
+        ExprKind::Method {
+            recv,
+            name,
+            name_span,
+            args,
+        } => {
             if name == "clone" && args.is_empty() {
                 if let ExprKind::Ident(vname) = &recv.kind {
                     out.push((vname.clone(), name_span.line, name_span.col));
                 }
             }
             find_ident_clones_in_expr(recv, out);
-            for a in args { find_ident_clones_in_expr(a, out); }
+            for a in args {
+                find_ident_clones_in_expr(a, out);
+            }
         }
         ExprKind::Call { callee, args } => {
             find_ident_clones_in_expr(callee, out);
-            for a in args { find_ident_clones_in_expr(a, out); }
+            for a in args {
+                find_ident_clones_in_expr(a, out);
+            }
         }
         ExprKind::Bin { left, right, .. } => {
             find_ident_clones_in_expr(left, out);
             find_ident_clones_in_expr(right, out);
         }
-        ExprKind::Un { expr, .. } | ExprKind::Try { expr, .. } => find_ident_clones_in_expr(expr, out),
+        ExprKind::Un { expr, .. } | ExprKind::Try { expr, .. } => {
+            find_ident_clones_in_expr(expr, out)
+        }
         ExprKind::Catch { expr, fallback, .. } => {
             find_ident_clones_in_expr(expr, out);
             find_ident_clones_in_expr(fallback, out);
         }
         ExprKind::ListLit(xs) => {
-            for x in xs { find_ident_clones_in_expr(x, out); }
+            for x in xs {
+                find_ident_clones_in_expr(x, out);
+            }
         }
         ExprKind::StructLit { fields, .. } => {
-            for (_, fe, _, _) in fields { find_ident_clones_in_expr(fe, out); }
+            for (_, fe, _, _) in fields {
+                find_ident_clones_in_expr(fe, out);
+            }
         }
         ExprKind::Field { base, .. } => find_ident_clones_in_expr(base, out),
         ExprKind::Index { base, index } => {
@@ -500,18 +562,26 @@ fn count_idents_in_stmt(s: &Stmt, counts: &mut HashMap<String, usize>) {
         StmtKind::Return(Some(e)) => count_idents_in_expr(e, counts),
         StmtKind::If { cond, then, els } => {
             count_idents_in_expr(cond, counts);
-            for st in then { count_idents_in_stmt(st, counts); }
+            for st in then {
+                count_idents_in_stmt(st, counts);
+            }
             if let Some(el) = els {
-                for st in el { count_idents_in_stmt(st, counts); }
+                for st in el {
+                    count_idents_in_stmt(st, counts);
+                }
             }
         }
         StmtKind::While { cond, body } => {
             count_idents_in_expr(cond, counts);
-            for st in body { count_idents_in_stmt(st, counts); }
+            for st in body {
+                count_idents_in_stmt(st, counts);
+            }
         }
         StmtKind::For { iter, body, .. } => {
             count_idents_in_expr(iter, counts);
-            for st in body { count_idents_in_stmt(st, counts); }
+            for st in body {
+                count_idents_in_stmt(st, counts);
+            }
         }
         _ => {}
     }
@@ -519,14 +589,20 @@ fn count_idents_in_stmt(s: &Stmt, counts: &mut HashMap<String, usize>) {
 
 fn count_idents_in_expr(e: &Expr, counts: &mut HashMap<String, usize>) {
     match &e.kind {
-        ExprKind::Ident(n) => { *counts.entry(n.clone()).or_insert(0) += 1; }
+        ExprKind::Ident(n) => {
+            *counts.entry(n.clone()).or_insert(0) += 1;
+        }
         ExprKind::Call { callee, args } => {
             count_idents_in_expr(callee, counts);
-            for a in args { count_idents_in_expr(a, counts); }
+            for a in args {
+                count_idents_in_expr(a, counts);
+            }
         }
         ExprKind::Method { recv, args, .. } => {
             count_idents_in_expr(recv, counts);
-            for a in args { count_idents_in_expr(a, counts); }
+            for a in args {
+                count_idents_in_expr(a, counts);
+            }
         }
         ExprKind::Field { base, .. } => count_idents_in_expr(base, counts),
         ExprKind::Index { base, index } => {
@@ -537,16 +613,22 @@ fn count_idents_in_expr(e: &Expr, counts: &mut HashMap<String, usize>) {
             count_idents_in_expr(left, counts);
             count_idents_in_expr(right, counts);
         }
-        ExprKind::Un { expr, .. } | ExprKind::Try { expr, .. } => count_idents_in_expr(expr, counts),
+        ExprKind::Un { expr, .. } | ExprKind::Try { expr, .. } => {
+            count_idents_in_expr(expr, counts)
+        }
         ExprKind::Catch { expr, fallback, .. } => {
             count_idents_in_expr(expr, counts);
             count_idents_in_expr(fallback, counts);
         }
         ExprKind::ListLit(xs) => {
-            for x in xs { count_idents_in_expr(x, counts); }
+            for x in xs {
+                count_idents_in_expr(x, counts);
+            }
         }
         ExprKind::StructLit { fields, .. } => {
-            for (_, fe, _, _) in fields { count_idents_in_expr(fe, counts); }
+            for (_, fe, _, _) in fields {
+                count_idents_in_expr(fe, counts);
+            }
         }
         ExprKind::Match { subject, arms } => {
             count_idents_in_expr(subject, counts);
@@ -554,13 +636,17 @@ fn count_idents_in_expr(e: &Expr, counts: &mut HashMap<String, usize>) {
                 match b {
                     MatchBody::Expr(ex) => count_idents_in_expr(ex, counts),
                     MatchBody::Block(bs) => {
-                        for st in bs { count_idents_in_stmt(st, counts); }
+                        for st in bs {
+                            count_idents_in_stmt(st, counts);
+                        }
                     }
                 }
             }
         }
         ExprKind::Spawn { body } => {
-            for st in body { count_idents_in_stmt(st, counts); }
+            for st in body {
+                count_idents_in_stmt(st, counts);
+            }
         }
         ExprKind::Ctor { init: Some(ex), .. } => count_idents_in_expr(ex, counts),
         _ => {}

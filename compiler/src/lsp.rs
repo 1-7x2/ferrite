@@ -100,8 +100,20 @@ fn warn_json(w: &LintWarning) -> Json {
         (
             "range",
             obj(vec![
-                ("start", obj(vec![("line", Json::Num(line)), ("character", Json::Num(col))])),
-                ("end", obj(vec![("line", Json::Num(line)), ("character", Json::Num(col + 1.0))])),
+                (
+                    "start",
+                    obj(vec![
+                        ("line", Json::Num(line)),
+                        ("character", Json::Num(col)),
+                    ]),
+                ),
+                (
+                    "end",
+                    obj(vec![
+                        ("line", Json::Num(line)),
+                        ("character", Json::Num(col + 1.0)),
+                    ]),
+                ),
             ]),
         ),
         ("severity", Json::Num(2.0)),
@@ -131,8 +143,20 @@ fn diag_json(err: &FerriteError) -> Json {
         (
             "range",
             obj(vec![
-                ("start", obj(vec![("line", Json::Num(line)), ("character", Json::Num(col))])),
-                ("end", obj(vec![("line", Json::Num(line)), ("character", Json::Num(col + 1.0))])),
+                (
+                    "start",
+                    obj(vec![
+                        ("line", Json::Num(line)),
+                        ("character", Json::Num(col)),
+                    ]),
+                ),
+                (
+                    "end",
+                    obj(vec![
+                        ("line", Json::Num(line)),
+                        ("character", Json::Num(col + 1.0)),
+                    ]),
+                ),
             ]),
         ),
         ("severity", Json::Num(1.0)),
@@ -159,7 +183,10 @@ fn publish_diagnostics<W: Write>(
         writer,
         &obj(vec![
             ("jsonrpc", Json::Str("2.0".into())),
-            ("method", Json::Str("textDocument/publishDiagnostics".into())),
+            (
+                "method",
+                Json::Str("textDocument/publishDiagnostics".into()),
+            ),
             (
                 "params",
                 obj(vec![
@@ -200,7 +227,10 @@ fn code_actions(uri: &str, last_err: Option<&FerriteError>) -> Json {
             let mut changes = HashMap::new();
             changes.insert(uri.to_string(), Json::Arr(vec![edit]));
             actions.push(obj(vec![
-                ("title", Json::Str(format!("Ferrite fix [{}]: {}", err.code, af.description))),
+                (
+                    "title",
+                    Json::Str(format!("Ferrite fix [{}]: {}", err.code, af.description)),
+                ),
                 ("kind", Json::Str("quickfix".into())),
                 ("isPreferred", Json::Bool(true)),
                 ("edit", obj(vec![("changes", Json::Obj(changes))])),
@@ -355,7 +385,10 @@ fn completions_at(text: &str, meta: &CheckMetadata, line0: usize, col0: usize) -
         ("tcp_listen", "tcp_listen(addr: Str) -> TcpListener throws"),
         ("tcp_connect", "tcp_connect(addr: Str) -> TcpStream throws"),
         ("http_get", "http_get(url: Str) -> HttpRes throws"),
-        ("http_post", "http_post(url: Str, body: Str) -> HttpRes throws"),
+        (
+            "http_post",
+            "http_post(url: Str, body: Str) -> HttpRes throws",
+        ),
         ("now_ms", "now_ms() -> Int"),
         ("sleep_ms", "sleep_ms(ms: Int)"),
     ] {
@@ -455,8 +488,16 @@ pub fn run_lsp() -> i32 {
             }
             "textDocument/didOpen" => {
                 if let Some(td) = params.and_then(|p| p.get("textDocument")) {
-                    let uri = td.get("uri").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let text = td.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let uri = td
+                        .get("uri")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let text = td
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
                     let (err, warns, meta) = analyze(&uri, &text);
                     publish_diagnostics(&mut writer, &uri, err.as_ref(), &warns);
                     docs.insert(uri.clone(), text);
@@ -471,9 +512,16 @@ pub fn run_lsp() -> i32 {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                if let Some(changes) = params.and_then(|p| p.get("contentChanges")).and_then(|v| v.as_arr()) {
+                if let Some(changes) = params
+                    .and_then(|p| p.get("contentChanges"))
+                    .and_then(|v| v.as_arr())
+                {
                     if let Some(last) = changes.last() {
-                        let text = last.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let text = last
+                            .get("text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
                         let (err, warns, meta) = analyze(&uri, &text);
                         publish_diagnostics(&mut writer, &uri, err.as_ref(), &warns);
                         docs.insert(uri.clone(), text);
@@ -514,8 +562,20 @@ pub fn run_lsp() -> i32 {
                                 (
                                     "range",
                                     obj(vec![
-                                        ("start", obj(vec![("line", Json::Num(0.0)), ("character", Json::Num(0.0))])),
-                                        ("end", obj(vec![("line", Json::Num(last_line as f64)), ("character", Json::Num(last_col as f64))])),
+                                        (
+                                            "start",
+                                            obj(vec![
+                                                ("line", Json::Num(0.0)),
+                                                ("character", Json::Num(0.0)),
+                                            ]),
+                                        ),
+                                        (
+                                            "end",
+                                            obj(vec![
+                                                ("line", Json::Num(last_line as f64)),
+                                                ("character", Json::Num(last_col as f64)),
+                                            ]),
+                                        ),
                                     ]),
                                 ),
                                 ("newText", Json::Str(formatted)),
@@ -624,7 +684,10 @@ pub fn run_lsp() -> i32 {
                                 "error",
                                 obj(vec![
                                     ("code", Json::Num(-32601.0)),
-                                    ("message", Json::Str(format!("method not found: {}", method))),
+                                    (
+                                        "message",
+                                        Json::Str(format!("method not found: {}", method)),
+                                    ),
                                 ]),
                             ),
                         ]),

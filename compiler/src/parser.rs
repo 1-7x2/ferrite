@@ -4,8 +4,8 @@ use crate::lexer::Tok;
 use crate::types::Type;
 
 const EXPR_START: &[&str] = &[
-    "int", "float", "str", "true", "false", "ident", "(", "[", "not", "-", "try", "catch",
-    "match", "spawn",
+    "int", "float", "str", "true", "false", "ident", "(", "[", "not", "-", "try", "catch", "match",
+    "spawn",
 ];
 
 pub struct Parser {
@@ -58,7 +58,12 @@ impl Parser {
         Ok(t)
     }
 
-    fn err(&self, msg: impl Into<String>, tok: Option<&Tok>, fix: impl Into<String>) -> FerriteError {
+    fn err(
+        &self,
+        msg: impl Into<String>,
+        tok: Option<&Tok>,
+        fix: impl Into<String>,
+    ) -> FerriteError {
         let t = tok.unwrap_or_else(|| self.peek(0));
         FerriteError::new("E001", msg, t.line, t.col).fix(fix)
     }
@@ -361,7 +366,10 @@ impl Parser {
             stmts.push(self.stmt()?);
         }
         let close = self.expect("}", "`}`")?;
-        Ok((stmts, Span::join(Self::span_of(&open), Self::span_of(&close))))
+        Ok((
+            stmts,
+            Span::join(Self::span_of(&open), Self::span_of(&close)),
+        ))
     }
 
     fn looks_like_assign(&self) -> bool {
@@ -513,15 +521,12 @@ impl Parser {
                 | ExprKind::Match { .. }
                 | ExprKind::Spawn { .. }
         ) {
-            return Err(FerriteError::new(
-                "E023",
-                "this value is unused",
-                e.span.line,
-                e.span.col,
-            )
-            .why("a bare value does nothing as a statement")
-            .fix("use it: `let x = ...`, `return ...`, or `print(...)`")
-            .rule("§7"));
+            return Err(
+                FerriteError::new("E023", "this value is unused", e.span.line, e.span.col)
+                    .why("a bare value does nothing as a statement")
+                    .fix("use it: `let x = ...`, `return ...`, or `print(...)`")
+                    .rule("§7"),
+            );
         }
         let span = e.span;
         Ok(Stmt {
@@ -936,8 +941,10 @@ impl Parser {
             }
             "ident" => {
                 self.i += 1;
-                if matches!(t.val.as_str(), "List" | "Maybe" | "Map" | "Set" | "Arena" | "Channel")
-                    && self.at("<")
+                if matches!(
+                    t.val.as_str(),
+                    "List" | "Maybe" | "Map" | "Set" | "Arena" | "Channel"
+                ) && self.at("<")
                 {
                     self.i += 1;
                     let ty = if t.val == "Map" {
@@ -1006,7 +1013,11 @@ impl Parser {
                                 };
                                 err = err.with_auto_fix(crate::diagnostics::AutoFix {
                                     kind: "fix_collection_braces".into(),
-                                    description: format!("Replace `{} {{ ... }}` with `{}`", ty.tstr(), repl),
+                                    description: format!(
+                                        "Replace `{} {{ ... }}` with `{}`",
+                                        ty.tstr(),
+                                        repl
+                                    ),
                                     line: t.line,
                                     col: t.col,
                                     end_line: cl.line,
