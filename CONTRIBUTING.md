@@ -1,6 +1,6 @@
 # Contributing to Ferrite
 
-Thanks for helping. Ferrite is designed to be written correctly by small local LLMs (4B–35B) while compiling to 100% safe, native Rust — so every change should keep the language small, unambiguous, and mechanically repairable.
+Thanks for helping. Ferrite is designed to be written correctly by small local LLMs (4B–35B) while compiling to 100% safe, it's native Rust, so every change should keep the language small, unambiguous, and mechanically repairable.
 
 ## Issues
 
