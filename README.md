@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="112" alt="Ferrite logo">
 </p>
 <h1 align="center">Ferrite</h1>
-<p align="center">A programming language designed for small local LLMs (4B–35B), with Rust's memory safety and native speed.<br>No lifetimes, no <code>&amp;</code> borrows, no <code>unsafe</code> — compiles directly to safe Rust.</p>
+<p align="center">A programming language designed for small local LLMs (4B–35B), with Rust's memory safety and native speed.<br>No lifetimes, no <code>&amp;</code> borrows, no <code>unsafe</code> compiles directly to safe Rust.</p>
 <p align="center">
   <a href="https://github.com/1-7x2/ferrite/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/1-7x2/ferrite?style=flat-square&label=release"></a>
   <a href="https://github.com/1-7x2/ferrite/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/1-7x2/ferrite/badges/ci.json&style=flat-square"></a>
@@ -56,9 +56,9 @@ Small local models (4B–35B) fail at raw Rust in predictable ways: lifetime ann
 
 Ferrite removes those failure modes structurally while compiling to **100% safe, zero-`unsafe` native Rust**:
 
-- **Ownership without lifetimes** — move-by-default plus explicit `.clone()`, checked *inside* Ferrite before `rustc` runs. Models never see a Rust borrow-checker error.
-- **Errors are repair instructions** — one `--json` diagnostic per run with exact `source_line`, `why`, `fix`, spec reference, and (when mechanically safe) a structured `auto_fix` edit.
-- **Deterministic `ferrite fix`** — mechanically repairs missing `.clone()`, missing `mut`, typos, redundant `try`, and cross-language muscle memory (`;`, `//`, `::`, `&&`/`||`/`!`, `vec![`, `println!(`, `List<T>{...}`, `.to_string()`, `.append()`, `.not()`, `i64`/`String`/`HashMap`) in `<1ms` and 0 LLM tokens.
+- **Ownership without lifetimes** move-by-default plus explicit `.clone()`, checked *inside* Ferrite before `rustc` runs. Models never see a Rust borrow-checker error.
+- **Errors are repair instructions** one `--json` diagnostic per run with exact `source_line`, `why`, `fix`, spec reference, and (when mechanically safe) a structured `auto_fix` edit.
+- **Deterministic `ferrite fix`** mechanically repairs missing `.clone()`, missing `mut`, typos, redundant `try`, and cross-language muscle memory (`;`, `//`, `::`, `&&`/`||`/`!`, `vec![`, `println!(`, `List<T>{...}`, `.to_string()`, `.append()`, `.not()`, `i64`/`String`/`HashMap`) in `<1ms` and 0 LLM tokens.
 
 ### What it does
 
@@ -71,7 +71,7 @@ Ferrite removes those failure modes structurally while compiling to **100% safe,
 
 ### Quick taste
 
-A self-contained multi-threaded HTTP/1.1 + JSON server & client — zero external crates, zero lifetimes, zero `unsafe`:
+A self-contained multi-threaded HTTP/1.1 + JSON server & client, zero external crates, zero lifetimes, zero `unsafe`:
 
 ```ferrite
 fn serve_once(listener: TcpListener) -> Bool throws {
