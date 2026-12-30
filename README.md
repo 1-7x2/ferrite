@@ -95,7 +95,9 @@ instruction. Repeat until clean, then `build`/`run`. The loop is designed so a
 ```
 SPEC.md            full language spec: grammar, ownership rules, error catalog
 MODEL_CARD.md      compact grammar card for small-model system prompts
-ferrite.py         the whole transpiler (stdlib-only Python, ~1100 lines)
+ferrite.py         CLI entry point
+ferrite_lang/      the transpiler: lexer, parser, move/type/exhaustiveness
+                   checker, Rust codegen (stdlib-only Python, ~1460 lines)
 examples/          5 runnable programs (hello, fizzbuzz, shapes, wordcount, stats)
 errors/            14 programs, each triggering one documented diagnostic
 tests/run_tests.py integration suite: rustc + exact output + diagnostic codes
