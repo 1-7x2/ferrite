@@ -35,7 +35,7 @@ function callStr(fn, input) {
 
 e.wasm_version();
 const ver = readResult();
-assert.ok(ver.startsWith("0.4"), `unexpected WASM version: ${ver}`);
+assert.ok(ver.startsWith("0.5"), `unexpected WASM version: ${ver}`);
 
 // Test auto-fix in WASM
 const broken = [
@@ -81,9 +81,21 @@ const comp04 = JSON.parse(callStr((p, l) => e.wasm_compile(p, l, 0), v04));
 assert.equal(comp04.ok, true, `v0.4 WASM compile failed: ${JSON.stringify(comp04)}`);
 assert.ok(comp04.rust.includes("__FerriteJson") && comp04.rust.includes("__FerriteChannel"));
 
+// Test v0.5 linter in WASM
+const deadlockSrc = [
+  "fn main() throws {",
+  "    let ch = Channel<Int>()",
+  "    let x = try ch.recv()",
+  "    print(x)",
+  "}",
+  "",
+].join("\n");
+const warns = JSON.parse(callStr((p, l) => e.wasm_lint(p, l), deadlockSrc));
+assert.ok(warns.some((w) => w.code === "W001"), `expected W001 in WASM lint: ${JSON.stringify(warns)}`);
+
 // Test GBNF in WASM
 e.wasm_gbnf();
 const gbnf = readResult();
-assert.ok(gbnf.includes("Arena<") && gbnf.includes("Channel<") && gbnf.includes("spawn-expr"));
+assert.ok(gbnf.includes("Arena<") && gbnf.includes("Channel<") && gbnf.includes("HttpRes"));
 
 console.log(`PASS  WASM compiler core v${ver} (${(bytes.length / 1024).toFixed(1)} KB): compile, autofix (${fixed.applied.length} fixes), fmt, gbnf`);

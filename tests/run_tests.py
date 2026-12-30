@@ -59,6 +59,8 @@ EXPECTED = {
                     "kind = obj:3\n"
                     'json = {"count":2,"name":"ferrite","ok":true}\n'),
     "parallel_workers": "count = 4\nsum = 30\n",
+    "tcp_echo": "ECHO: hello ferrite\n",
+    "http_json_loopback": "get = 200 ok 123\npost = 200 echo=true\n",
 }
 
 ERRORS = {
@@ -190,11 +192,39 @@ def check_autofix():
 
 def check_gbnf():
     r = run(["gbnf"])
-    if r.returncode == 0 and "root" in r.stdout and "Arena<" in r.stdout and "import-item" in r.stdout:
-        print("PASS  ferrite gbnf emits valid v0.3 grammar")
+    if r.returncode == 0 and "root" in r.stdout and "Arena<" in r.stdout and "HttpRes" in r.stdout:
+        print("PASS  ferrite gbnf emits valid v0.5 grammar")
         return 1, 0
     print("FAIL  ferrite gbnf:", r.returncode, r.stderr[:300])
     return 0, 1
+
+
+def check_lint():
+    bad = (
+        "fn main() throws {\n"
+        "    let ch = Channel<Int>()\n"
+        "    let x = try ch.recv()\n"
+        "    print(x)\n"
+        "}\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="ferrite-lint-") as td:
+        p = os.path.join(td, "deadlock.fer")
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(bad)
+        r = run(["lint", "--json", p])
+        clean = run(["lint", "examples/parallel_workers.fer"])
+        ok = False
+        if r.returncode == 1:
+            try:
+                ws = json.loads(r.stdout)
+                ok = any(w.get("code") == "W001" for w in ws)
+            except ValueError:
+                pass
+        if ok and clean.returncode == 0:
+            print("PASS  ferrite lint catches W001 deadlock and passes clean examples")
+            return 1, 0
+        print("FAIL  ferrite lint:", r.returncode, repr(r.stdout), clean.returncode, repr(clean.stderr))
+        return 0, 1
 
 
 def check_repl():
@@ -494,7 +524,7 @@ def main():
             failed += 1
             print(f"FAIL  tests/cases/{name}.fer  want {code}: {r.stderr[:400]}")
     for fn in (check_version, check_modules_and_tests, check_autofix, check_gbnf,
-               check_repl, check_formatter, check_lsp, check_agent_loop, check_wasm):
+               check_lint, check_repl, check_formatter, check_lsp, check_agent_loop, check_wasm):
         p, f = fn()
         passed += p
         failed += f

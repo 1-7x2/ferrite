@@ -1,0 +1,32 @@
+# Loopback TCP line-echo server and client using TcpListener + TcpStream + spawn.
+fn echo_once(listener: TcpListener) -> Bool throws {
+    let conn = try listener.accept()
+    let line = try conn.read_line()
+    match line {
+        Maybe.Some(msg) => {
+            try conn.write_str("ECHO: " + msg + "\n")
+        },
+        Maybe.None => {},
+    }
+    conn.close()
+    return true
+}
+
+fn main() throws {
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let srv = spawn {
+        let ok = catch echo_once(listener) { e => false }
+        if not ok {
+            eprint("echo server failed")
+        }
+    }
+
+    let client = try tcp_connect(addr)
+    try client.write_str("hello ferrite\n")
+    let reply = try client.read_line()
+    client.close()
+    srv.join()
+
+    print(reply.unwrap_or("no reply"))
+}

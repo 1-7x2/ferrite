@@ -1,54 +1,52 @@
 # Changelog
 
-## v0.4.0 — built-in Json, Channel/spawn concurrency, ferrite.toml projects & 4B/7B benchmarks
+## v0.5.0 — zero-crate TCP & HTTP/1.1 networking, static concurrency/clone linter & release CI
 
 ### Language & Runtime (zero `unsafe`, zero external Rust crates)
-- **Built-in safe `Json`**: RFC 8259 `json_parse(src: Str) -> Json throws` and
-  deterministic sorted-key `json_stringify(val: Json) -> Str`, exhaustive `match`
-  over `Json.Null`/`Bool`/`Num`/`Str`/`Arr`/`Obj`, and ergonomic accessors
-  (`get`, `at`, `as_str`, `as_int`, `as_num`, `as_bool`, `as_arr`, `as_obj`,
-  `is_null`, `to_str`, `clone`).
-- **Structured OS concurrency (`Channel<T>`, `spawn { ... }`, `Task`)**: real OS
-  threads (`std::thread::spawn`) communicating via owned messages over shared
-  `Channel<T>` handles (`send`, `recv`, `try_recv`, `close`, `is_closed`, `len`,
-  `clone`) and `Task` handles (`join`, `is_done`, `clone`). Move-checked by
-  Ferrite before `rustc` (`E003`/`E005` on captured outer values, `E036` for
-  `return`/`throw` inside `spawn`) — zero `async`, zero lifetimes, zero
-  `Arc<Mutex<_>>` boilerplate.
+- **Built-in TCP networking (`TcpListener`, `TcpStream`)**: `tcp_listen(addr)`
+  (`local_addr()`, `accept()`, `clone()`) and `tcp_connect(addr)` (`peer_addr()`,
+  `write_str(s)`, `read_line()`, `read_all()`, `close()`, `clone()`). Thread-safe
+  `Arc`-backed handles work seamlessly with `spawn { ... }`.
+- **Built-in HTTP/1.1 client (`HttpRes`, `http_get`, `http_post`)**: parses
+  `http://` responses including `Transfer-Encoding: chunked`, exposes `status()`,
+  `body()`, case-insensitive `header(name)`, and `json() -> Json throws`.
+- **Time built-ins**: `now_ms() -> Int` and `sleep_ms(ms: Int)`.
 
-### Project & Workspace Tooling
-- **`ferrite.toml` manifests & `ferrite init [dir]`**: scaffolds `ferrite.toml`,
-  `src/main.fer`, and `src/lib.fer`. `ferrite run`, `ferrite build`, and
-  `ferrite check` auto-resolve `entry` from `ferrite.toml` when invoked with no
-  file argument.
-- **Workspace test discovery (`ferrite test [dir]`)**: recursively discovers and
-  runs all `.fer` files containing `test "..."` blocks.
-- Updated WASM compiler core (`326.9 KB`), offline Playground (added Parallel
-  Workers and Safe Json examples), VS Code TextMate grammar & snippets, LSP
-  completions (`Json.*`, `json_parse`, `json_stringify`), and `grammar/ferrite.gbnf`.
+### Static Linter (`ferrite lint`), LSP, Playground & Release CI
+- **Static concurrency & performance linter (`compiler/src/lint.rs`)**:
+  - `W001`: guaranteed blocking `ch.recv()` deadlock on an unshared channel
+  - `W002`: detached `spawn { ... }` discarding `Task` with no `Channel` sync
+  - `W003`: redundant `.clone()` on a local variable's final use outside loops
+  - `W004`: `while true` loop with no `break`/`return`/`throw`/`.accept()`
+  - Exposed via `ferrite lint [--json]`, LSP `DiagnosticSeverity::Warning`
+    squiggles, and WASM `wasm_lint` in the offline browser playground.
+- **Cross-platform Release workflow (`.github/workflows/release.yml`)**: builds
+  native binaries for Linux x86_64, Windows x86_64, and macOS arm64 plus
+  `ferrite_wasm.wasm` and `ferrite.gbnf` on `v*` tags.
+- Updated Playground (364.6 KB WASM core, live lint badge, HTTP+JSON server
+  example), VS Code extension (`0.5.0`, new types/built-ins, `Ferrite: Run
+  Static Linter` command), and `grammar/ferrite.gbnf`.
 
-### Tests & Multi-Model Benchmarks
-- Expanded suite to 9 Rust unit tests + **60 integration checks**.
-- Live Ollama benchmarks (`max-iters=4`, zero Ferrite pretraining):
-  - **`qwen2.5-coder:7b`**: Ferrite **6/7 (85.7%)** vs Raw Rust **5/7 (71.4%)** —
-    Ferrite beat raw Rust on `json_config` (PASS in 2 iters vs Rust FAIL) and
-    passed 4-thread `parallel_sum` on the **first try (`PASS@1`, 5.7s)**.
-  - **`gemma4:e4b` (4B)**: passed 4-thread `parallel_sum` **PASS@1 in 7.5s**
-    (faster than Rust's 9.1s), plus `shapes_enum` and `json_config` (**3/4**).
+### Tests & Live 4B/7B Benchmarks
+- Expanded suite to 11 Rust unit tests + **63 integration checks** (including
+  real loopback TCP echo & HTTP/1.1 GET+POST+JSON server/client tests).
+- Live `http_json_roundtrip` benchmark (Ollama, `max-iters=4`, zero Ferrite pretraining):
+  - **`qwen2.5-coder:7b`**: Ferrite **PASS** (2 iters, 35.7s) vs Raw Rust **FAIL** (4 iters, 47.9s) → **7/8 (87.5%) vs Rust 5/8 (62.5%)** across all tasks!
+  - **`gemma4:e4b` (4B)**: Ferrite **PASS@1** (1 iter, 48.5s) vs Raw Rust (2 iters, 49.9s) → **4/5 (80%)** on a 4B model!
+
+## v0.4.0 — built-in Json, Channel/spawn concurrency, ferrite.toml projects & 4B/7B benchmarks
+- Added zero-crate RFC 8259 `Json`, OS-threaded `Channel<T>` + `spawn` + `Task`
+  with pre-`rustc` move tracking (`E003`/`E036`), `ferrite.toml` manifests +
+  `ferrite init` + directory `ferrite test`, and 60 integration checks.
 
 ## v0.3.0 — native Rust compiler, modules, Arena/Set, Auto-Fix, WASM Playground & VS Code
 - Rewrote core compiler in zero-dependency Rust (`compiler/`) + WebAssembly target.
-- Added multi-file `import "path.fer"`, ordered `Set<T>`, `Arena<T>` + Copy
-  `Handle<T>`, built-in `test` blocks, safe file/CLI I/O, deterministic
-  `ferrite fix`, `source_line` in `--json`, GBNF export, upgraded LSP
-  (quickfix/hover/dot-completion), REPL, offline WASM playground, VS Code
-  extension, and Node.js benchmark harness.
+- Added multi-file `import`, `Set<T>`, `Arena<T>`/`Handle<T>`, `test` blocks,
+  file/CLI I/O, deterministic `ferrite fix`, GBNF export, upgraded LSP, REPL,
+  offline WASM playground, VS Code extension, and benchmark harness.
 
 ## v0.2.0 — prototype update
-- Added `Maybe<T>`, ordered `Map<K, V>`, `List` helpers, `Str.chars()`, `fmt`,
-  stdio LSP (diagnostics + formatting), `tools/agent_loop.py`, CI, and 41 checks.
+- Added `Maybe<T>`, ordered `Map<K, V>`, `fmt`, stdio LSP, `agent_loop.py`, CI.
 
 ## v0.1.0 — initial prototype
-- Python Ferrite → safe Rust transpiler with move/type/exhaustiveness/effect
-  checking, one-error diagnostics (text + JSON), 5 examples, 14 error demos,
-  and 25 integration tests.
+- Initial Python Ferrite → safe Rust transpiler and 25 integration tests.

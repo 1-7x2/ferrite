@@ -83,6 +83,13 @@ const TASKS = [
       'Spawn 4 worker threads for i = 1, 2, 3, 4. Each worker computes i * i and sends the result over a shared channel. Wait for all 4 workers to finish, collect the 4 numbers, sum them (1+4+9+16=30), and print a single line: "sum = 30".',
     expectedStdout: "sum = 30\n",
   },
+  {
+    id: "http_json_roundtrip",
+    title: "Self-contained HTTP/1.1 + JSON server & client",
+    prompt:
+      'Bind a TCP listener on "127.0.0.1:0". Spawn a worker thread that accepts one connection, reads request header lines until an empty line, writes an HTTP/1.1 200 OK response with JSON body `{"status":"ok","value":123}` and closes the connection. In main, send an HTTP GET request to "http://" + addr + "/", parse the JSON response body, join the worker thread, and print two lines: "status = ok" and "value = 123". (No external crates.)',
+    expectedStdout: "status = ok\nvalue = 123\n",
+  },
 ];
 
 function parseArgs(argv) {

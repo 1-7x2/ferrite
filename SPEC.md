@@ -1,4 +1,4 @@
-# Ferrite Language Specification — v0.4 (prototype)
+# Ferrite Language Specification — v0.5 (prototype)
 
 Ferrite is a programming language designed to be written **correctly on the first
 try by small local language models (4B–35B parameters)**, while inheriting Rust's
@@ -54,6 +54,9 @@ guarantee.
 | `Channel<T>` | `__FerriteChannel<T>` | **move**; thread-safe multi-producer/multi-consumer message queue (`Clone` shares handle) |
 | `Task` | `__FerriteTask` | **move**; OS thread handle returned by `spawn { ... }` (`join()`, `is_done()`) |
 | `Json` | `__FerriteJson` | **move**; built-in RFC 8259 JSON enum (`Null`, `Bool`, `Num`, `Str`, `Arr`, `Obj`) |
+| `TcpListener` | `__FerriteTcpListener` | **move**; safe TCP server listener (`Clone` shares handle across threads) |
+| `TcpStream` | `__FerriteTcpStream` | **move**; buffered TCP connection (`read_line`, `read_all`, `write_str`, `close`) |
+| `HttpRes` | `__FerriteHttpRes` | **move**; HTTP/1.1 response (`status`, `body`, `header`, `json`) |
 | user `struct` | struct + `Clone, PartialEq` | **move** |
 | user `enum` | enum + `Clone, PartialEq` | **move** |
 | (no return type) | `()` | unit |
@@ -273,6 +276,18 @@ supported!). Methods: `is_null() -> Bool`, `as_bool() -> Maybe<Bool>`,
 **Task**: returned by `spawn { ... }`. Methods: `join()`, `is_done() -> Bool`,
 `clone() -> Task`.
 
+**TcpListener**: created by `tcp_listen(addr)`. Methods: `local_addr() -> Str`,
+`accept() -> TcpStream throws`, `clone() -> TcpListener`.
+
+**TcpStream**: created by `tcp_connect(addr)` or `listener.accept()`. Methods:
+`peer_addr() -> Str`, `write_str(data: Str) throws`,
+`read_line() -> Maybe<Str> throws`, `read_all() -> Str throws`, `close()`,
+`clone() -> TcpStream`.
+
+**HttpRes**: returned by `http_get(url)` / `http_post(url, body)`. Methods:
+`status() -> Int`, `body() -> Str`, `header(name: Str) -> Maybe<Str>`
+*(case-insensitive)*, `json() -> Json throws`, `clone() -> HttpRes`.
+
 **Built-ins**:
 - `print(x)`, `eprint(x)`
 - `range(a, b)` *(for-loop only)*
@@ -285,6 +300,11 @@ supported!). Methods: `is_null() -> Bool`, `as_bool() -> Maybe<Bool>`,
 - `assert(cond: Bool, msg: Str) throws`
 - `json_parse(src: Str) -> Json throws`
 - `json_stringify(val: Json) -> Str` *(deterministic sorted object keys)*
+- `tcp_listen(addr: Str) -> TcpListener throws`
+- `tcp_connect(addr: Str) -> TcpStream throws`
+- `http_get(url: Str) -> HttpRes throws` *(HTTP/1.1 plain `http://`, handles chunked responses)*
+- `http_post(url: Str, body: Str) -> HttpRes throws` *(auto `application/json` when body starts with `{`/`[`)*
+- `now_ms() -> Int`, `sleep_ms(ms: Int)`
 - Type constructors: `Int() Float() Bool() Str() List<T>() Maybe<T>() Map<K, V>() Set<T>() Arena<T>() Channel<T>()`
 - Variants: `Maybe.Some(value)`, `Maybe.None`, `Json.Null`, `Json.Bool(b)`, `Json.Num(f)`, `Json.Str(s)`, `Json.Arr(xs)`, `Json.Obj(m)`
 
@@ -397,6 +417,7 @@ only when used, keeping generated Rust clean and readable.
 - `ferrite init [dir]` — scaffold a project with `ferrite.toml` and `src/`.
 - `ferrite check [--json] [file.fer]` — parse + all checks, no rustc.
 - `ferrite fix [--check|--stdout|--json] file.fer` — deterministic auto-fixer.
+- `ferrite lint [--json] [file.fer]` — static linter catching concurrency deadlocks (`W001`), detached `spawn` (`W002`), redundant last-use `.clone()` (`W003`), and exit-less `while true` loops (`W004`). Also surfaced as yellow warnings in LSP and Playground.
 - `ferrite build [file.fer] [-o out.rs]` — emit safe Rust source.
 - `ferrite run [file.fer] [-- args...]` — transpile, `rustc -O`, execute.
 - `ferrite test [file.fer | dir]` — compile & run `test "..."` blocks (single file or workspace discovery).
@@ -420,12 +441,13 @@ Still deliberately excluded (each is a documented small-model failure mode):
 references and lifetimes, closures, user generics, traits, async/await, macros,
 operator overloading, string interpolation, shadowing.
 
-Done in v0.4: built-in zero-crate `Json` (`json_parse` / `json_stringify` /
-exhaustive `match` / accessors), structured concurrency (`Channel<T>` + `spawn`
-+ `Task.join()` without `async`/`Arc<Mutex<_>>`/lifetimes), `ferrite.toml`
-project manifests (`ferrite init`, manifest-driven `run`/`check`/`build`,
-workspace directory `ferrite test`), and multi-model live benchmarks (4B & 7B).
+Done in v0.5: zero-crate networking (`TcpListener`, `TcpStream`, `HttpRes`,
+`http_get`, `http_post`, `tcp_listen`, `tcp_connect`) + `now_ms`/`sleep_ms`,
+static concurrency/clone linter (`ferrite lint` + LSP/WASM warnings `W001`–`W004`),
+cross-platform GitHub Release workflow (Linux/Windows/macOS + WASM + GBNF), and
+live 4B/7B HTTP+JSON+TCP benchmarks where Ferrite reached **7/8 (87.5%) vs raw
+Rust 5/8 (62.5%)** on `qwen2.5-coder:7b` and `PASS@1` on `gemma4:e4b` (4B).
 
-Next roadmap ideas: HTTP client / TCP sockets built on `throws` + `Json`,
-compiler diagnostics for common concurrency deadlocks, binary distribution via
-GitHub Releases, and GBNF-constrained vs unconstrained ablation benchmarks.
+Next roadmap ideas: binary bytes (`Bytes` / `read_bytes` / `write_bytes`),
+SQLite/KV persistence or regex built-ins, optional TLS/HTTPS backend, and
+GBNF-constrained vs unconstrained ablation benchmarks across 4B–26B models.

@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: ferrite-linux-x86_64
+            bin: ferrite
+          - os: windows-latest
+            artifact: ferrite-windows-x86_64.exe
+            bin: ferrite.exe
+          - os: macos-latest
+            artifact: ferrite-macos-arm64
+            bin: ferrite
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust unit tests
+        working-directory: compiler
+        run: cargo test
+      - name: Build release binary
+        working-directory: compiler
+        run: cargo build --release --bin ferrite
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "compiler/target/release/${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  build-wasm-and-gbnf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build WASM core & GBNF grammar
+        run: |
+          mkdir -p dist
+          cargo build --manifest-path compiler/Cargo.toml --release --bin ferrite
+          cargo build --manifest-path compiler/Cargo.toml --lib --target wasm32-unknown-unknown --profile wasm-release
+          cp compiler/target/wasm32-unknown-unknown/wasm-release/ferrite_core.wasm dist/ferrite_wasm.wasm
+          ./compiler/target/release/ferrite gbnf -o dist/ferrite.gbnf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ferrite-wasm-gbnf
+          path: dist/
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-native, build-wasm-and-gbnf]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "Ferrite ${GITHUB_REF_NAME}" \
+            --generate-notes

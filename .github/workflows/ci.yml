@@ -31,3 +31,7 @@ jobs:
           node tests/test_wasm.mjs
       - name: Run full integration suite
         run: python tests/run_tests.py
+      - name: Run static linter on flagship examples
+        run: |
+          ./compiler/target/release/ferrite lint examples/parallel_workers.fer
+          ./compiler/target/release/ferrite lint examples/tcp_echo.fer

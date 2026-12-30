@@ -1,0 +1,61 @@
+# Self-contained HTTP/1.1 + JSON loopback demo (zero external crates, zero unsafe).
+# Binds 127.0.0.1:0 in a spawned thread and calls it with http_get and http_post.
+fn serve_request(listener: TcpListener, expected_body: Str) -> Bool throws {
+    let conn = try listener.accept()
+    let req_line = try conn.read_line()
+    let mut is_post = false
+    match req_line {
+        Maybe.Some(line) => {
+            if line.starts_with("POST ") {
+                is_post = true
+            }
+        },
+        Maybe.None => {},
+    }
+    while true {
+        let hdr = try conn.read_line()
+        match hdr {
+            Maybe.Some(h) => {
+                if h.is_empty() {
+                    break
+                }
+            },
+            Maybe.None => {
+                break
+            },
+        }
+    }
+    let mut body = "{\"status\":\"ok\",\"value\":123}"
+    if is_post {
+        body = expected_body
+    }
+    let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.len().to_str() + "\r\nConnection: close\r\n\r\n" + body
+    try conn.write_str(resp)
+    conn.close()
+    return true
+}
+
+fn main() throws {
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let srv_listener = listener.clone()
+    let server = spawn {
+        let ok1 = catch serve_request(srv_listener.clone(), "{\"echo\":true}") { e => false }
+        let ok2 = catch serve_request(srv_listener, "{\"echo\":true}") { e => false }
+        if not ok1 or not ok2 {
+            eprint("server error")
+        }
+    }
+
+    let r1 = try http_get("http://" + addr.clone() + "/health")
+    let j1 = try r1.json()
+    let st = j1.get("status").unwrap_or(Json.Null).as_str().unwrap_or("?")
+    let val = j1.get("value").unwrap_or(Json.Null).as_int().unwrap_or(0)
+    print("get = " + r1.status().to_str() + " " + st + " " + val.to_str())
+
+    let r2 = try http_post("http://" + addr + "/echo", "{\"hello\":\"ferrite\"}")
+    let j2 = try r2.json()
+    let echo = j2.get("echo").unwrap_or(Json.Null).as_bool().unwrap_or(false)
+    print("post = " + r2.status().to_str() + " echo=" + echo.to_str())
+    server.join()
+}
