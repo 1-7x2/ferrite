@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+examples/*.rs
+tests/cases/*.rs
+errors/*.rs
+target/
