@@ -1,4 +1,4 @@
-# Ferrite Language Specification — v0.1 (prototype)
+# Ferrite Language Specification — v0.2 (prototype)
 
 Ferrite is a programming language designed to be written **correctly on the first
 try by small local language models (4B–35B parameters)**, while inheriting Rust's
@@ -43,17 +43,26 @@ replaced by a simpler rule that keeps the safety guarantee.
 | `Bool` | `bool` | copy |
 | `Str` | `String` | **move**, owned UTF-8 |
 | `List<T>` | `Vec<T>` | **move** |
+| `Maybe<T>` | `Option<T>` | **move**; `Maybe.Some(x)` / `Maybe.None` |
+| `Map<K, V>` | `BTreeMap<K, V>` | **move**; keys `Int`, `Str` or `Bool`; sorted key order |
 | user `struct` | struct + `Clone` | **move** |
 | user `enum` | enum + `Clone` | **move** |
 | (no return type) | `()` | unit |
 
 - **Copy types** (`Int`, `Float`, `Bool`) are duplicated automatically on
   assignment and passing. All other types are **move types** (§5).
-- Empty/zero values: `Int()`, `Float()`, `Bool()`, `Str()`, `List<T>()`.
+- Empty/zero values: `Int()`, `Float()`, `Bool()`, `Str()`, `List<T>()`,
+  `Maybe<T>()` (same as `Maybe.None` with an explicit type), `Map<K, V>()`.
   One rule: *calling a built-in type name with no arguments gives its empty
   value.* (`[]` is only valid when element type is inferable from elements.)
-- No user generics, no type aliases, no references, no `Option`/`Result` types
-  in v0 (errors use `throws`, §6; optional values are on the roadmap).
+- `Map` is ordered, not hashed: `keys()` and `values()` are always sorted by
+  key, so program output is deterministic. Map keys are restricted to `Int`,
+  `Str`, `Bool` (`E032`).
+- `Maybe.None` carries no value, so its element type comes from context
+  (`let x = Maybe.None` is `E031`; write `Maybe<Int>()` or use it as a return
+  value, argument, struct field, list element, or match arm of a known type).
+- No user generics, no type aliases, no references, no `Result` type
+  (errors use `throws`, §6; optional values use `Maybe<T>`).
 
 ## 4. Items
 
@@ -100,7 +109,10 @@ fn main() {
    `.clone()` at the site that took ownership.
 4. **Methods look, functions take.** Method receivers and method arguments are
    read-only borrows — methods never consume anything, *except* `push`, which
-   stores (moves) its argument. Operators `== != < <= > >=` also only look;
+   stores (moves) its argument, and `Map.insert`, which stores (moves) both key
+   and value. Methods that return a stored move-typed value (`Map.get`,
+   `List.first`, `List.last`, `Maybe.unwrap_or`) return a clone, so the
+   receiver stays usable. Operators `== != < <= > >=` also only look;
    `+` on `Str` consumes both operands (it builds a new string).
 5. Bindings are immutable by default. `let mut` (or a `mut` parameter) is
    required for assignment, field/index writes, `push`, `pop`.
@@ -109,8 +121,9 @@ fn main() {
    comparison, `print`) borrows it.
 7. You cannot move an element out of a list by index (`let s = xs[0]` where
    elements are move-typed) — use `xs[0].clone()` or `.pop()` (`E027`).
-8. A move inside a loop body of a variable declared outside the loop is an
-   error (`E005`): it would be gone on the next iteration. Clone it.
+8. A move inside a loop (its condition or its body) of a variable declared
+   outside the loop is an error (`E005`): it would be gone on the next
+   iteration. Clone it.
 9. Moves in `if`/`match` branches are merged conservatively: moved in *any*
    branch ⇒ moved after.
 
@@ -157,7 +170,9 @@ Statements: `let`, `let mut`, assignment (`x = e`, `x[i] = e`, `p.f = e`),
 - Conditions must be `Bool`. No truthiness. `and`, `or`, `not` (short-circuit).
 - `match` is an **expression**; arms are `Enum.Variant(a, b) => expr`, comma
   separated; must be exhaustive (or end with `_ => expr`). All arms must have
-  the same type. Payload bindings are immutable.
+  the same type. Payload bindings are immutable. `Maybe<T>` is matched like an
+  enum with two variants: `Maybe.Some(v) => expr` and `Maybe.None => expr`.
+  Matching consumes the subject, like every other owning context.
 - Operators, low to high precedence: `or` · `and` · comparisons
   (non-associative — no `a < b < c`) · `+ -` · `* / %` · unary `not -` ·
   postfix `.field .method() [i] ()`.
@@ -169,12 +184,13 @@ Statements: `let`, `let mut`, assignment (`x = e`, `x[i] = e`, `p.f = e`),
   are not comparable; this matters mainly for `match (make_point()) { ... }`
   style headers, which are calls and need no parentheses).
 
-## 8. Standard library (complete v0 surface)
+## 8. Standard library (complete v0.2 surface)
 
 **Str**: `len() -> Int`, `clone() -> Str`, `to_upper()`, `to_lower()`, `trim()`,
 `replace(old: Str, new: Str)` → `Str`; `contains(s: Str)`, `starts_with(s: Str)`,
-`ends_with(s: Str)` → `Bool`; `split(sep: Str) -> List<Str>`;
-`parse_int() -> Int throws`, `parse_float() -> Float throws`.
+`ends_with(s: Str)` → `Bool`; `split(sep: Str) -> List<Str>`,
+`chars() -> List<Str>`; `parse_int() -> Int throws`,
+`parse_float() -> Float throws`.
 
 **Int**: `to_str() -> Str`, `to_float() -> Float`, `abs() -> Int`.
 **Float**: `to_str() -> Str`, `abs()`, `sqrt() -> Float`, `floor() -> Int`,
@@ -183,11 +199,27 @@ Statements: `let`, `let mut`, assignment (`x = e`, `x[i] = e`, `p.f = e`),
 
 **List<T>**: `len() -> Int`, `is_empty() -> Bool`, `push(x: T)` *(mut, moves x)*,
 `pop() -> T throws` *(mut)*, `clone() -> List<T>`, `contains(x: T) -> Bool`,
-`join(sep: Str) -> Str` *(List<Str> only)*. Indexing `xs[i]` reads (panics out
-of bounds, exactly like safe Rust); `xs[i] = v` writes *(mut)*.
+`join(sep: Str) -> Str` *(List<Str> only)*, `first() -> Maybe<T>`,
+`last() -> Maybe<T>`, `sort()` *(mut; Int, Float, Str, Bool elements)*,
+`reverse()` *(mut)*. Indexing `xs[i]` reads (panics out of bounds, exactly like
+safe Rust); `xs[i] = v` writes *(mut)*.
+
+**Maybe<T>**: `is_some() -> Bool`, `is_none() -> Bool`,
+`unwrap_or(default: T) -> T` *(returns a clone of the value or default)*,
+`clone() -> Maybe<T>`. Construct with `Maybe.Some(value)` or `Maybe.None`
+(or `Maybe<T>()` for an empty `Maybe<T>`). Pattern-match with
+`Maybe.Some(v)` / `Maybe.None`.
+
+**Map<K, V>**: `len() -> Int`, `is_empty() -> Bool`, `insert(k: K, v: V)`
+*(mut, moves both)*, `get(k: K) -> Maybe<V>` *(returns a clone)*,
+`remove(k: K) -> Maybe<V>` *(mut)*, `contains_key(k: K) -> Bool`,
+`keys() -> List<K>`, `values() -> List<V>` *(both sorted by key)*,
+`clear()` *(mut)*, `clone() -> Map<K, V>`. There is no `m[k]` syntax: use
+`get`, `insert`, `remove`. `K` must be `Int`, `Str` or `Bool`.
 
 **Built-ins**: `print(x)`, `range(a, b)` (for-loop only), type constructors
-`Int() Float() Bool() Str() List<T>()`.
+`Int() Float() Bool() Str() List<T>() Maybe<T>() Map<K, V>()`,
+and the variants `Maybe.Some(value)` / `Maybe.None`.
 
 That is the entire API. Anything else is a compile error with a suggestion.
 
@@ -249,6 +281,8 @@ Error catalog:
 | E028 | duplicate / unreachable match arm |
 | E029 | `break`/`continue` outside a loop |
 | E030 | `try`/`catch` on a call that cannot fail |
+| E031 | cannot infer the element type of `Maybe.None` (no context) |
+| E032 | invalid `Map` key type (must be `Int`, `Str` or `Bool`) |
 
 Ferrite reports **one error per run**: the first, most actionable one. This is
 deliberate — small models repair best in a tight single-error loop.
@@ -263,18 +297,42 @@ Ferrite code, that is a transpiler bug.
 
 Mapping highlights: `throws fn` → `Result<T, String>`; `try` → `?`;
 `catch f() { e => x }` → `match f() { Ok(v) => v, Err(e) => x }`;
-`throw s` → `return Err(s)`; `and/or/not` → `&&/||/!`.
+`throw s` → `return Err(s)`; `and/or/not` → `&&/||/!`; `Maybe<T>` →
+`Option<T>`; `Map<K, V>` → `std::collections::BTreeMap<K, V>`;
+`Maybe.Some(x)` / `Maybe.None` → `Some(x)` / `None`; `Maybe<T>()` →
+`None::<T>`.
 
-## 11. Non-goals and roadmap
+## 11. Tooling
 
-Not in v0 (each is a documented small-model failure mode): references and
+- `ferrite.py check [--json] file.fer` — parse + all checks, no rustc; emits
+  the single §9 diagnostic in human or JSON form.
+- `ferrite.py build file.fer [-o out.rs]` — write generated safe Rust.
+- `ferrite.py run file.fer` — transpile, `rustc -O`, execute.
+- `ferrite.py fmt [--check|--stdout] file.fer` — canonical formatter:
+  4-space indentation, normalized token spacing, preserved comments and line
+  structure, collapsed blank lines. Deterministic and idempotent.
+- `ferrite.py lsp` — stdio Language Server (JSON-RPC): full-document sync,
+  publishes the single §9 diagnostic on open/change, and implements
+  `textDocument/formatting` using the same formatter.
+- `tools/agent_loop.py` — drives an OpenAI-compatible local model (Ollama,
+  llama.cpp, LM Studio, vLLM) through the compile→fix loop: the model gets
+  `MODEL_CARD.md`, its output is checked with `--json`, and the single JSON
+  diagnostic is fed back until clean or `--max-iters` is reached.
+
+## 12. Non-goals and roadmap
+
+Not in v0.2 (each is a documented small-model failure mode): references and
 lifetimes, closures, user generics, traits, async, macros, operator
 overloading, modules/packages, string interpolation, shadowing.
 
-Roadmap: `Map<K,V>` + `Maybe<T>` (as plain enums), handle/ID-based graphs
-(`Handle<T>` = Int index into an arena list) to replace reference graphs,
-`for x in xs.view()` read-only iteration, a formatter, an LSP that emits the
-§9 JSON diagnostics directly into agent loops.
+Done in v0.2: `Map<K,V>` + `Maybe<T>` (with `BTreeMap` deterministic key
+order), formatter (`fmt`), LSP diagnostics + formatting, agent-loop driver,
+loop-condition move checking (`E005`).
+
+Roadmap: multi-file modules/packages, handle/ID-based graphs (`Handle<T>` =
+Int index into an arena list) to replace reference graphs, `Set<T>`, a REPL.
+Read-only iteration stays one obvious pattern: `for x in xs.clone()` (there is
+no separate `.view()` method, by P1).
 
 **Honest tradeoff:** Ferrite programs clone more than idiomatic hand-written
 Rust and cannot express zero-copy borrowing APIs. In exchange, the language
