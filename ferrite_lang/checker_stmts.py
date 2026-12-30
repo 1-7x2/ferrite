@@ -1,7 +1,7 @@
 from .diagnostics import FerriteError
-from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, USER,
+from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, MAYBE, MAP, USER, UNKNOWN,
                     BUILTIN_CTORS, Binding, tstr, rtype, is_copy,
-                    comparable, rust_str)
+                    comparable, rust_str, has_unknown)
 
 
 class StmtMixin:
@@ -18,6 +18,7 @@ class StmtMixin:
 
     def st_let(self, s, indent, pad):
         ty, code = self.expr(s.expr)
+        self.concrete(ty, s.expr)
         self.consume(s.expr, ty)
         self.define(s.name, Binding(ty, s.mut, s.name_line), s.name_line, s.name_col)
         return f"{pad}let {'mut ' if s.mut else ''}{s.name}: {rtype(ty)} = ({code});"
@@ -34,21 +35,18 @@ class StmtMixin:
                 raise FerriteError("E004", f"`{tgt.name}` is not mutable", tgt.line, tgt.col,
                                    why="bindings are immutable unless declared `mut`",
                                    fix=fix, rule="§5 rule 5")
-            if b.ty != ty:
-                raise self.type_err(ty, b.ty, tgt, f"`{tgt.name}` holds {tstr(b.ty)}")
+            ty = self.expect_type(ty, b.ty, s.expr, f"`{tgt.name}` holds {tstr(b.ty)}")
             b.moved, b.moved_line = False, None
             return f"{pad}{tgt.name} = ({code});"
         if tgt.kind == "field":
             tty, tcode = self.expr(tgt)
             self.mut_check(tgt, "field assignment")
-            if tty != ty:
-                raise self.type_err(ty, tty, tgt, f"field `{tgt.name}` holds {tstr(tty)}")
+            tty = self.expect_type(ty, tty, s.expr, f"field `{tgt.name}` holds {tstr(tty)}")
             return f"{pad}{tcode} = ({code});"
         if tgt.kind == "index":
             tty, tcode = self.expr(tgt)
             self.mut_check(tgt, "index assignment")
-            if tty != ty:
-                raise self.type_err(ty, tty, tgt, "the list elements are " + tstr(tty))
+            tty = self.expect_type(ty, tty, s.expr, "the list elements are " + tstr(tty))
             return f"{pad}{tcode} = ({code});"
         raise FerriteError("E001", "invalid assignment target", tgt.line, tgt.col,
                            fix="assign to a name, a field `p.f`, or an index `xs[i]`")
@@ -84,19 +82,19 @@ class StmtMixin:
         for b, was_moved, _ in snap_before:
             if b.moved and not was_moved:
                 name = next((n for n, bb in self.visible().items() if bb is b), "?")
-                raise FerriteError("E005", f"`{name}` is moved inside the loop body",
+                raise FerriteError("E005", f"`{name}` is moved inside a loop (condition or body)",
                                    b.moved_line or body_node.line, body_node.col,
                                    why="it would be gone on the next iteration",
                                    fix=f"clone it where it is taken: `{name}.clone()`",
                                    rule="§5 rule 8")
 
     def st_while(self, s, indent, pad):
+        snap = self.snapshot()
         cty, ccode = self.expr(s.cond)
         if cty != BOOL:
             raise FerriteError("E016", f"condition is {tstr(cty)}, not Bool", s.cond.line, s.cond.col,
                                why="there is no truthiness; conditions must be Bool",
                                fix="compare explicitly, e.g. `n != 0`", rule="§7")
-        snap = self.snapshot()
         self.loop_depth += 1
         self.push_scope()
         body = self.stmts(s.body, indent + 1)
@@ -144,8 +142,7 @@ class StmtMixin:
                                    fix=f"return a value of type {tstr(self.cur_ret)}", rule="§4")
             return f"{pad}return Ok(());" if self.cur_throws else f"{pad}return;"
         ty, code = self.expr(s.expr)
-        if ty != self.cur_ret:
-            raise self.type_err(ty, self.cur_ret, s.expr, "this function returns " + tstr(self.cur_ret))
+        ty = self.expect_type(ty, self.cur_ret, s.expr, "this function returns " + tstr(self.cur_ret))
         self.consume(s.expr, ty)
         return f"{pad}return Ok(({code}));" if self.cur_throws else f"{pad}return ({code});"
 

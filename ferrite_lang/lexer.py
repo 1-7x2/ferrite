@@ -17,6 +17,8 @@ class Tok:
     col: int
 
 def lex(src, path):
+    if src.startswith("\ufeff"):
+        src = src[1:]
     toks, i, line, col = [], 0, 1, 1
     n = len(src)
     while i < n:

@@ -1,18 +1,30 @@
 from .diagnostics import FerriteError, suggest
-from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, USER,
+from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, MAYBE, MAP, USER, UNKNOWN,
                     BUILTIN_CTORS, Binding, tstr, rtype, is_copy,
-                    comparable, rust_str)
+                    comparable, rust_str, has_unknown)
 
 
 class MatchMixin:
     def ex_match(self, e):
         ty, code = self.expr(e.subject)
-        if ty[0] != "User" or ty[1] not in self.items or self.items[ty[1]].kind != "enum":
-            raise FerriteError("E025", f"match needs an enum value, got {tstr(ty)}", e.line, e.col,
-                               fix="match works on enum values; use if/else for other types", rule="§7")
-        ename = ty[1]
-        it = self.items[ename]
-        vdef = dict(it.variants)
+        self.concrete(ty, e.subject)
+        builtin = False
+        if ty[0] == "Maybe":
+            ename = "Maybe"
+            vdef = {"Some": [ty[1]], "None": []}
+            builtin = True
+        elif ty[0] == "User" and ty[1] in self.items and self.items[ty[1]].kind == "enum":
+            ename = ty[1]
+            vdef = dict(self.items[ename].variants)
+        else:
+            if ty[0] == "Map":
+                fix = "use if/else for maps, or `.get(key)` which returns a Maybe you can match"
+            elif ty[0] == "List":
+                fix = "use if/else for lists; match works on enum values and Maybe"
+            else:
+                fix = "match works on enum values and Maybe; use if/else for other types"
+            raise FerriteError("E025", f"match needs an enum or Maybe value, got {tstr(ty)}", e.line, e.col,
+                               fix=fix, rule="§7")
         self.consume(e.subject, ty)
         seen, arm_codes, result_ty = set(), [], None
         has_wild = False
@@ -46,7 +58,10 @@ class MatchMixin:
                                        pline, pcol,
                                        fix=f"write `{ename}.{vname}({names})`" if payload_types else f"write `{ename}.{vname}` with no parentheses",
                                        rule="§7")
-                pat_code = f"{ename}::{vname}" + (f"({', '.join(b[0] for b in binds)})" if binds else "")
+                if builtin:
+                    pat_code = (f"Some({', '.join(b[0] for b in binds)})" if binds else "None")
+                else:
+                    pat_code = f"{ename}::{vname}" + (f"({', '.join(b[0] for b in binds)})" if binds else "")
             snap = self.snapshot()
             self.push_scope()
             for (bname, bline, bcol), pty in zip(binds, payload_types):
@@ -56,8 +71,8 @@ class MatchMixin:
             self.pop_scope()
             if result_ty is None:
                 result_ty = at
-            elif at != result_ty:
-                raise self.type_err(at, result_ty, expr_node, "all match arms must have the same type")
+            else:
+                result_ty = self.expect_type(at, result_ty, expr_node, "all match arms must have the same type")
             arm_moves = self.snapshot()
             self.restore(snap)
             arm_move_snaps.append(arm_moves)
@@ -79,6 +94,7 @@ class MatchMixin:
                                    rule="§7")
         if result_ty is None:
             result_ty = UNIT
+        self.concrete(result_ty, e)
         return result_ty, f"match ({code}) {{ " + " ".join(arm_codes) + " }"
 
     def ex_structlit(self, e):
@@ -105,8 +121,7 @@ class MatchMixin:
         codes = []
         for fname, fexpr, fline, fcol in e.fields:
             t, c = self.expr(fexpr)
-            if t != want[fname]:
-                raise self.type_err(t, want[fname], fexpr, f"field `{fname}`")
+            t = self.expect_type(t, want[fname], fexpr, f"field `{fname}`")
             self.consume(fexpr, t)
             codes.append(f"{fname}: ({c})")
         return USER(e.name), f"{e.name} {{ " + ", ".join(codes) + " }"

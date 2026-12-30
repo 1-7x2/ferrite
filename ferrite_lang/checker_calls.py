@@ -1,7 +1,7 @@
 from .diagnostics import FerriteError, suggest
-from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, USER,
+from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, MAYBE, MAP, USER, UNKNOWN,
                     BUILTIN_CTORS, Binding, tstr, rtype, is_copy,
-                    comparable, rust_str)
+                    comparable, rust_str, has_unknown)
 
 
 class CallMixin:
@@ -15,8 +15,14 @@ class CallMixin:
                                        fix="print(one value)", rule="§8")
                 t, c = self.expr(e.args[0])
                 if t not in (INT, FLOAT, BOOL, STR):
-                    fix = ("join it into one Str: `xs.join(\", \")`" if t == LIST(STR)
-                           else "print elements one by one with a for loop")
+                    if t == LIST(STR):
+                        fix = "join it into one Str: `xs.join(\", \")`"
+                    elif t[0] == "Maybe":
+                        fix = "unwrap it first: `match x { Maybe.Some(v) => print(v), Maybe.None => print(\"none\") }` or use `x.unwrap_or(default)`"
+                    elif t[0] == "Map":
+                        fix = "print entries in a loop: `for k in m.keys() { print(k) }` and `m.get(k)`"
+                    else:
+                        fix = "print elements one by one with a for loop"
                     raise FerriteError("E010", f"print cannot show {tstr(t)}", e.line, e.col,
                                        why="print accepts Int, Float, Bool, Str",
                                        fix=fix, rule="§8")
@@ -51,8 +57,7 @@ class CallMixin:
             codes = []
             for arg, (pname, pty, _, _, _) in zip(e.args, it.params):
                 t, c = self.expr(arg)
-                if t != pty:
-                    raise self.type_err(t, pty, arg, f"parameter `{pname}` of {name}")
+                t = self.expect_type(t, pty, arg, f"parameter `{pname}` of {name}")
                 self.consume(arg, t)
                 codes.append(c)
             if it.throws and not self.allow_throws:
@@ -86,8 +91,7 @@ class CallMixin:
         codes = []
         for arg, pty in zip(arg_nodes, payloads):
             t, c = self.expr(arg)
-            if t != pty:
-                raise self.type_err(t, pty, arg, f"payload of {it.name}.{vname}")
+            t = self.expect_type(t, pty, arg, f"payload of {it.name}.{vname}")
             self.consume(arg, t)
             codes.append(c)
         code = f"{it.name}::{vname}" + (f"({', '.join(codes)})" if codes else "")
@@ -95,13 +99,31 @@ class CallMixin:
 
     def ex_field(self, e):
         if e.base.kind == "ident":
+            if e.base.name == "Maybe":
+                if e.name == "None":
+                    return MAYBE(UNKNOWN), "None"
+                if e.name == "Some":
+                    raise FerriteError("E013", "`Maybe.Some` needs 1 value", e.line, e.col,
+                                       fix="write `Maybe.Some(value)`", rule="§3")
+                raise FerriteError("E011", f"`Maybe` has no variant `{e.name}`", e.line, e.col,
+                                   fix=(suggest(e.name, ["Some", "None"]) or "use `Maybe.Some(value)` or `Maybe.None`").strip(),
+                                   rule="§3")
             it = self.items.get(e.base.name)
             if it is not None and it.kind == "enum":
                 return self.variant_value(it, e.name, [], e)
         ty, code = self.expr(e.base)
+        self.concrete(ty, e.base)
         if ty[0] != "User" or ty[1] not in self.items or self.items[ty[1]].kind != "struct":
+            if ty[0] == "Maybe":
+                fix = "use `match` or methods: `.is_some()`, `.is_none()`, `.unwrap_or(default)`"
+            elif ty[0] == "Map":
+                fix = "use `.get(key)` (returns Maybe<V>) or `.keys()`"
+            elif ty[0] == "List":
+                fix = "use `xs[i]` or methods like `.first()`, `.last()`, `.len()`"
+            else:
+                fix = "field access `.name` works on structs only"
             raise FerriteError("E010", f"{tstr(ty)} has no fields", e.line, e.col,
-                               fix="field access `.name` works on structs only", rule="§4")
+                               fix=fix, rule="§4")
         fields = dict(self.items[ty[1]].fields)
         if e.name not in fields:
             raise FerriteError("E011", f"`{ty[1]}` has no field `{e.name}`", e.line, e.col,
@@ -111,9 +133,12 @@ class CallMixin:
 
     def ex_index(self, e):
         ty, code = self.expr(e.base)
+        self.concrete(ty, e.base)
         if ty[0] != "List":
+            fix = ("use `m.get(key)` which returns Maybe<V>" if ty[0] == "Map"
+                   else "indexing `xs[i]` works on List<T> only")
             raise FerriteError("E010", f"cannot index {tstr(ty)}", e.line, e.col,
-                               fix="indexing `xs[i]` works on List<T> only", rule="§8")
+                               fix=fix, rule="§8")
         it, ic = self.expr(e.index)
         if it != INT:
             raise self.type_err(it, INT, e.index, "list index must be Int")
@@ -129,16 +154,28 @@ class CallMixin:
                                    fix="compare explicitly, e.g. `n > 0 and n < 10`", rule="§7")
             return BOOL, f"(({lc}) {'&&' if op == 'and' else '||'} ({rc}))"
         if lt != rt:
-            hint = ""
-            if op == "+" and STR in (lt, rt) and (lt in (INT, FLOAT, BOOL) or rt in (INT, FLOAT, BOOL)):
-                hint = " — convert the non-Str side with `.to_str()`"
-            raise FerriteError("E010", f"`{op}` got {tstr(lt)} and {tstr(rt)}", e.line, e.col,
-                               why="operands must have the same type; no implicit conversions",
-                               fix=f"make both sides the same type{hint}", rule="§3")
+            if lt[0] == "Maybe" and rt[0] == "Maybe" and (lt[1] == UNKNOWN or rt[1] == UNKNOWN):
+                common = rt if lt[1] == UNKNOWN else lt
+                lt = rt = common
+            else:
+                hint = ""
+                if op == "+" and STR in (lt, rt) and (lt in (INT, FLOAT, BOOL) or rt in (INT, FLOAT, BOOL)):
+                    hint = " — convert the non-Str side with `.to_str()`"
+                raise FerriteError("E010", f"`{op}` got {tstr(lt)} and {tstr(rt)}", e.line, e.col,
+                                   why="operands must have the same type; no implicit conversions",
+                                   fix=f"make both sides the same type{hint}", rule="§3")
         if op in ("==", "!="):
+            if has_unknown(lt):
+                self.concrete(lt, e)
             if not comparable(lt):
+                if lt[0] == "Map":
+                    fix = "compare lengths or entries instead: `m1.len() == m2.len()`, `m1.get(k) == m2.get(k)`"
+                elif lt[0] == "User":
+                    fix = "compare fields instead, e.g. `p.x == q.x`"
+                else:
+                    fix = "compare fields or elements one at a time"
                 raise FerriteError("E010", f"{tstr(lt)} cannot be compared", e.line, e.col,
-                                   fix="compare fields instead, e.g. `p.x == q.x`", rule="§7")
+                                   fix=fix, rule="§7")
             return BOOL, f"(({lc}) {op} ({rc}))"
         if op in ("<", "<=", ">", ">="):
             if lt not in (INT, FLOAT, STR):
@@ -202,8 +239,7 @@ class CallMixin:
         self.push_scope()
         self.define(e.errname, Binding(STR, False, e.err_line), e.err_line, e.err_col)
         ft, fc = self.expr(e.fallback)
-        if ft != t:
-            raise self.type_err(ft, t, e.fallback, "the catch fallback must match the success type")
+        ft = self.expect_type(ft, t, e.fallback, "the catch fallback must match the success type")
         self.consume(e.fallback, ft)
         self.pop_scope()
         return t, f"match ({c}) {{ Ok(__ferrite_ok) => __ferrite_ok, Err({e.errname}) => ({fc}) }}"

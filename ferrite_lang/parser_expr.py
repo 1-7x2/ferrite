@@ -1,4 +1,4 @@
-from .types import N, LIST
+from .types import N, LIST, MAYBE, MAP
 
 
 class ExprParseMixin:
@@ -143,13 +143,21 @@ class ExprParseMixin:
             return N("match", t.line, t.col, subject=subject, arms=arms)
         if t.kind == "ident":
             self.i += 1
-            if t.val == "List" and self.at("<"):
+            if t.val in ("List", "Maybe", "Map") and self.at("<"):
                 self.i += 1
-                inner = self.type_()
-                self.expect(">", "`>`")
+                if t.val == "Map":
+                    k = self.type_()
+                    self.expect(",", "`,`")
+                    v = self.type_()
+                    self.expect(">", "`>`")
+                    ty = MAP(k, v)
+                else:
+                    inner = self.type_()
+                    self.expect(">", "`>`")
+                    ty = LIST(inner) if t.val == "List" else MAYBE(inner)
                 self.expect("(", "`(`")
                 self.expect(")", "`)`")
-                return N("ctor", t.line, t.col, ty=LIST(inner))
+                return N("ctor", t.line, t.col, ty=ty)
             if self.at("{") and not ns:
                 self.i += 1
                 fields = []

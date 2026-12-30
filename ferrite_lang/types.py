@@ -8,17 +8,32 @@ class N:
 
 
 INT, FLOAT, BOOL, STR, UNIT, RANGE = ("Int",), ("Float",), ("Bool",), ("Str",), ("Unit",), ("Range",)
+UNKNOWN = ("Unknown",)
 def LIST(t): return ("List", t)
+def MAYBE(t): return ("Maybe", t)
+def MAP(k, v): return ("Map", k, v)
 def USER(name): return ("User", name)
 
 def tstr(t):
     if t[0] == "List":
         return f"List<{tstr(t[1])}>"
+    if t[0] == "Maybe":
+        return f"Maybe<{tstr(t[1])}>"
+    if t[0] == "Map":
+        return f"Map<{tstr(t[1])}, {tstr(t[2])}>"
+    if t[0] == "Unknown":
+        return "_"
     return t[0] if t[0] != "User" else t[1]
 
 def rtype(t):
+    if t[0] == "List":
+        return f"Vec<{rtype(t[1])}>"
+    if t[0] == "Maybe":
+        return f"Option<{rtype(t[1])}>"
+    if t[0] == "Map":
+        return f"std::collections::BTreeMap<{rtype(t[1])}, {rtype(t[2])}>"
     return {"Int": "i64", "Float": "f64", "Bool": "bool", "Str": "String",
-            "Unit": "()"}.get(t[0]) or (f"Vec<{rtype(t[1])}>" if t[0] == "List" else t[1])
+            "Unit": "()"}.get(t[0]) or t[1]
 
 def is_copy(t):
     return t[0] in ("Int", "Float", "Bool", "Unit")
@@ -26,8 +41,17 @@ def is_copy(t):
 def comparable(t):
     if t[0] in ("Int", "Float", "Bool", "Str"):
         return True
-    if t[0] == "List":
-        return comparable(t[1])
+    if t[0] in ("List", "Maybe"):
+        return t[1] == UNKNOWN or comparable(t[1])
+    return False
+
+def has_unknown(t):
+    if t == UNKNOWN:
+        return True
+    if t[0] in ("List", "Maybe"):
+        return has_unknown(t[1])
+    if t[0] == "Map":
+        return has_unknown(t[1]) or has_unknown(t[2])
     return False
 
 def rust_str(s):

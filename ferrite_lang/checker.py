@@ -1,7 +1,7 @@
 from .diagnostics import FerriteError, suggest, VERSION
-from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, USER,
+from .types import (INT, FLOAT, BOOL, STR, UNIT, LIST, MAYBE, MAP, USER, UNKNOWN,
                     BUILTIN_CTORS, Binding, tstr, rtype, is_copy,
-                    comparable, rust_str)
+                    comparable, rust_str, has_unknown)
 from .checker_stmts import StmtMixin
 from .checker_exprs import ExprMixin
 from .checker_calls import CallMixin
@@ -13,7 +13,7 @@ class Checker(StmtMixin, ExprMixin, CallMixin, MatchMixin, MethodMixin):
     def __init__(self, items):
         self.items = {}
         for it in items:
-            if it.name in self.items or it.name in BUILTIN_CTORS or it.name in ("print", "range", "List"):
+            if it.name in self.items or it.name in BUILTIN_CTORS or it.name in ("print", "range", "List", "Map", "Maybe"):
                 raise FerriteError("E006", f"`{it.name}` is defined twice", it.line, it.col,
                                    why="every name is unique; shadowing is not allowed",
                                    fix=f"rename one of the `{it.name}` definitions", rule="§4")
@@ -36,7 +36,7 @@ class Checker(StmtMixin, ExprMixin, CallMixin, MatchMixin, MethodMixin):
             raise FerriteError("E002", f"`{name}` is reserved", line, col,
                                why="names starting with `__` belong to the compiler",
                                fix="pick a name without a leading `__`", rule="§2")
-        if name in self.visible() or name in self.items or name in BUILTIN_CTORS or name in ("print", "range", "List"):
+        if name in self.visible() or name in self.items or name in BUILTIN_CTORS or name in ("print", "range", "List", "Map", "Maybe"):
             raise FerriteError("E006", f"`{name}` is already defined", line, col,
                                why="shadowing is not allowed; one name, one meaning",
                                fix=f"pick a different name, e.g. `{name}_2`", rule="§4")
@@ -46,7 +46,7 @@ class Checker(StmtMixin, ExprMixin, CallMixin, MatchMixin, MethodMixin):
         for sc in reversed(self.scopes):
             if name in sc:
                 return sc[name]
-        cands = list(self.visible()) + list(self.items) + ["print", "range"]
+        cands = list(self.visible()) + list(self.items) + ["print", "range", "Maybe", "Map"]
         raise FerriteError("E011", f"unknown name `{name}`", node.line, node.col,
                            why="only names in scope, functions and built-ins can be used",
                            fix=(suggest(name, cands) or
@@ -121,13 +121,23 @@ class Checker(StmtMixin, ExprMixin, CallMixin, MatchMixin, MethodMixin):
                                fix=fix, rule="§5 rule 5")
 
     def validate_type(self, t, node):
-        if t[0] == "List":
+        if t[0] in ("List", "Maybe"):
             self.validate_type(t[1], node)
+        elif t[0] == "Map":
+            self.validate_type(t[1], node)
+            self.validate_type(t[2], node)
+            if t[1] not in (INT, STR, BOOL):
+                hint = ("convert it with `.to_str()` and use Str keys" if t[1] == FLOAT
+                        else "use Int, Str or Bool as the key type")
+                raise FerriteError("E032", f"Map key type must be Int, Str or Bool, got {tstr(t[1])}",
+                                   node.line, node.col,
+                                   why="map keys must be ordered scalar values so iteration is deterministic",
+                                   fix=hint, rule="§3")
         elif t[0] == "User":
             if t[1] not in self.items or self.items[t[1]].kind == "fn":
                 raise FerriteError("E022", f"unknown type `{t[1]}`", node.line, node.col,
                                    fix=(suggest(t[1], [k for k, v in self.items.items() if v.kind != "fn"])
-                                        or "define it with `struct` or `enum`, or use Int/Float/Bool/Str/List<T>").strip(),
+                                        or "define it with `struct` or `enum`, or use Int/Float/Bool/Str/List<T>/Map<K, V>/Maybe<T>").strip(),
                                    rule="§3")
 
     # ---- program

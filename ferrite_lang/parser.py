@@ -1,5 +1,5 @@
 from .diagnostics import FerriteError
-from .types import N, INT, FLOAT, BOOL, STR, UNIT, LIST, USER
+from .types import N, INT, FLOAT, BOOL, STR, UNIT, LIST, MAYBE, MAP, USER
 from .parser_expr import ExprParseMixin
 
 
@@ -103,13 +103,20 @@ class Parser(ExprParseMixin):
 
     def type_(self):
         t = self.expect("ident", "type name")
-        if t.val == "List":
+        if t.val in ("List", "Maybe"):
             self.expect("<", "`<`")
             inner = self.type_()
             self.expect(">", "`>`")
-            return LIST(inner)
+            return LIST(inner) if t.val == "List" else MAYBE(inner)
+        if t.val == "Map":
+            self.expect("<", "`<`")
+            k = self.type_()
+            self.expect(",", "`,`")
+            v = self.type_()
+            self.expect(">", "`>`")
+            return MAP(k, v)
         if self.at("<"):
-            raise self.err(f"{t.val} takes no type arguments; only List<T> does")
+            raise self.err(f"{t.val} takes no type arguments; only List<T>, Map<K, V> and Maybe<T> do")
         known = {"Int": INT, "Float": FLOAT, "Bool": BOOL, "Str": STR}
         return known.get(t.val, USER(t.val))
 
