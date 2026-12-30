@@ -4,3 +4,9 @@ examples/*.rs
 tests/cases/*.rs
 errors/*.rs
 target/
+*.exe
+dist/
+build/
+*.egg-info/
+.venv/
+program.fer
