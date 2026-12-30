@@ -1,136 +1,139 @@
-# Ferrite
+<p align="center">
+  <img src="assets/logo.svg" width="112" alt="Ferrite logo">
+</p>
+<h1 align="center">Ferrite</h1>
+<p align="center">A programming language designed for small local LLMs (4B–35B), with Rust's memory safety and native speed.<br>No lifetimes, no <code>&amp;</code> borrows, no <code>unsafe</code> — compiles directly to safe Rust.</p>
+<p align="center">
+  <a href="https://github.com/1-7x2/ferrite/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/1-7x2/ferrite?style=flat-square&label=release"></a>
+  <a href="https://github.com/1-7x2/ferrite/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/1-7x2/ferrite/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-green?style=flat-square"></a>
+  <a href="tests/run_tests.py"><img alt="Tests: 74 passing" src="https://img.shields.io/badge/tests-74_passing-f97316?style=flat-square"></a>
+  <a href="https://1-7x2.github.io/ferrite/"><img alt="WASM Playground" src="https://img.shields.io/badge/playground-WASM-38bdf8?style=flat-square"></a>
+</p>
 
-**A programming language designed to be written correctly by small local LLMs
-(4B–35B), with Rust's memory safety and native speed — because it compiles to
-100% safe Rust.**
+---
 
-Status: **v0.5 prototype.** Zero-dependency native Rust compiler (`compiler/`)
-targeting both a native CLI binary (`ferrite`) and **WebAssembly**
-(`playground/ferrite_wasm.wasm`, ~365 KB) — with built-in zero-crate **TCP &
-HTTP/1.1 networking**, **RFC 8259 JSON**, **structured OS concurrency
-(`Channel<T>` + `spawn` + `Task`)**, **`Arena<T>` + `Handle<T>` graphs**,
-**multi-file modules**, **`ferrite.toml` projects**, deterministic **auto-fixer
-(`ferrite fix`)**, static **concurrency & clone linter (`ferrite lint`)**,
-**GBNF grammar**, upgraded **LSP**, **REPL**, offline **WASM playground**,
-**VS Code extension**, cross-platform **Release CI**, and a live
-Ferrite-vs-Rust **local-LLM benchmark suite**.
+### Installation
 
-**Verification:** 11/11 Rust compiler unit tests + **63/63 integration checks**
-pass across Windows and Ubuntu CI.
+**Windows**, in PowerShell:
 
-## Why this exists
+```powershell
+irm https://raw.githubusercontent.com/1-7x2/ferrite/main/install.ps1 | iex
+```
 
-Small local models fail at Rust in predictable ways: lifetime annotations,
-borrow-checker fights on graphs (`Rc<RefCell<_>>`), async/`Arc<Mutex<_>>`
-concurrency boilerplate, missing stdlib HTTP/JSON without Cargo crates, and
-multi-error compiler dumps. Ferrite eliminates those failure modes structurally:
+**macOS** and **Linux**, in a terminal:
 
-- **No lifetimes, no `&` references.** Move-by-default + explicit `.clone()`.
-  Ferrite checks ownership *before* `rustc`, so the model never sees a
-  borrow-checker error.
-- **Graphs without borrow-checker pain.** Built-in `Arena<T>` + Copy `Handle<T>`
-  + ordered `Set<Handle<T>>` compile to zero-`unsafe` safe Rust.
-- **Concurrency without `async`/`Arc<Mutex<_>>`/lifetimes.** Owned message
-  passing via `Channel<T>` + `let t = spawn { ... }` + `t.join()`. Real OS
-  threads, zero data races, move-checked before `rustc` (`E003`/`E036`).
-- **Zero-crate Networking & JSON.** `tcp_listen`, `tcp_connect`, `http_get`,
-  `http_post`, `HttpRes.json()`, `json_parse`, `json_stringify`, `now_ms`,
-  `sleep_ms` — all compiling to pure safe Rust `std` with zero external crates.
-- **Errors are repair instructions + `ferrite fix` + `ferrite lint`.**
-  Single-error `--json` diagnostics include `source_line`, `why`, `fix`, `rule`,
-  and mechanical `auto_fix` edits; `ferrite lint` statically catches channel
-  `recv()` deadlocks (`W001`), detached `spawn` (`W002`), redundant last-use
-  `.clone()` (`W003`), and exit-less `while true` loops (`W004`).
-- **Best language for each component:**
-  - **Rust** (`compiler/`): zero-crate native compiler, formatter, auto-fixer,
-    linter, project runner, LSP, REPL, GBNF generator, and `wasm32` core.
-  - **HTML + CSS + JS/TS** (`playground/`): zero-server offline playground
-    powered by `ferrite_wasm.wasm`.
-  - **TypeScript + TextMate JSON** (`editors/vscode/`): VS Code extension.
-  - **JavaScript (Node ESM)** (`tools/benchmark.mjs`): local-LLM benchmark suite.
-  - **Python** (`ferrite.py`, `tools/agent_loop.py`, `tests/run_tests.py`):
-    CLI shim, local agent loop driver, and integration test suite.
+```bash
+curl -fsSL https://raw.githubusercontent.com/1-7x2/ferrite/main/install.sh | sh
+```
 
-## Quickstart
+It downloads the newest release binary, verifies its SHA-256 checksum, and puts `ferrite` on your `PATH`. Run it again any time to update. Or download a file yourself from [Releases](https://github.com/1-7x2/ferrite/releases/latest):
 
-Requires `rustc` + `cargo` (edition 2021). Optional: Python 3.10+ (test runner
-and `agent_loop.py`), Node.js 20+ (`benchmark.mjs` and WASM check).
+| Platform | Download |
+| --- | --- |
+| Windows (x64) | `ferrite-<version>-windows-x64.exe` |
+| macOS (Apple Silicon) | `ferrite-<version>-macos-arm64` |
+| macOS (Intel) | `ferrite-<version>-macos-x64` |
+| Linux (x64) | `ferrite-<version>-linux-x64` |
+| Browser WASM core | `ferrite-<version>-wasm.wasm` |
+| Constrained decoding grammar | `ferrite-<version>.gbnf` |
 
-```sh
-# 1. Build the native Rust compiler binary (zero external crates, builds offline)
+Binaries aren't code-signed yet, so Windows or macOS may warn you the first time. `SHA256SUMS` in each release lists every file's checksum.
+
+To run compiled programs (`ferrite run`, `ferrite test`, `ferrite repl`), install Rust (`rustc` edition 2021) from [rustup.rs](https://rustup.rs). Static commands (`check`, `fix`, `lint`, `fmt`, `build`, `lsp`, `gbnf`, `init`) work without `rustc`.
+
+Prefer building from source (zero external crates, builds offline)?
+
+```bash
 cargo build --manifest-path compiler/Cargo.toml --release --bin ferrite
-
-# 2. Scaffold and run a project (ferrite.toml)
-./compiler/target/release/ferrite init my_app
-cd my_app
-../compiler/target/release/ferrite run
-../compiler/target/release/ferrite test
-
-# 3. Run flagship examples
-./compiler/target/release/ferrite run examples/http_json_loopback.fer
-./compiler/target/release/ferrite run examples/tcp_echo.fer
-./compiler/target/release/ferrite run examples/parallel_workers.fer
-./compiler/target/release/ferrite run examples/json_config.fer
-./compiler/target/release/ferrite run examples/graph_bfs.fer
-./compiler/target/release/ferrite lint examples/parallel_workers.fer
-./compiler/target/release/ferrite fix broken.fer
-./compiler/target/release/ferrite test examples/unit_tests.fer
-
-# 4. Run Rust unit tests + 63 integration checks
-cargo test --manifest-path compiler/Cargo.toml
-python tests/run_tests.py
 ```
 
-Open `playground/index.html` directly in any browser (works offline via
-`file://` with zero server) to test the real Rust compiler + linter in WebAssembly!
+No install needed to try it: open the live [WASM Playground](https://1-7x2.github.io/ferrite/) (or double-click `playground/index.html` offline over `file://`). More options and troubleshooting in [docs/install.md](docs/install.md).
 
-## Live local-model benchmarks (4B & 7B via Ollama)
+### Why Ferrite
 
-Using `tools/benchmark.mjs` against real local Ollama models (`max-iters=4`,
-**zero tokens of Ferrite in pretraining** vs billions of tokens of Rust):
+Small local models (4B–35B) fail at raw Rust in predictable ways: lifetime annotations, borrow-checker fights on graphs (`Rc<RefCell<_>>`), `async`/`Arc<Mutex<_>>` concurrency boilerplate, missing stdlib JSON/HTTP without Cargo crates, and multi-error compiler dumps that stall the compile-and-fix loop.
 
-### `qwen2.5-coder:7b` (all 8 tasks — Ferrite beats raw Rust by +25%!)
+Ferrite removes those failure modes structurally while compiling to **100% safe, zero-`unsafe` native Rust**:
 
-| Task | Raw Rust (pretrained) | Ferrite v0.5 | Notes |
-|---|---|---|---|
-| `wordfreq` | PASS (1 iter) | **PASS** (3 iters) | Ordered `Map<Str, Int>` + `Maybe<T>` |
-| `csv_stats` | PASS (2 iters, 9.0s) | **PASS** (2 iters, 7.7s) | `source_line` in `--json` fixed line miscounting |
-| `shapes_enum` | PASS (1 iter, 6.6s) | **PASS@1** (1 iter, 6.6s) | 6 deterministic `ferrite fix` saves |
-| `dedup_sort` | PASS (3 iters, 8.5s) | **PASS** (2 iters, 10.4s) | Fewer iterations than Rust (3 auto-fixes) |
-| `json_config` | **FAIL** (4 iters, 29.9s) | **PASS** (2 iters, 25.8s) | Built-in zero-crate `Json` vs raw `rustc` |
-| `parallel_sum` | PASS (1 iter, 5.0s) | **PASS@1** (1 iter, 5.7s) | 4 OS threads + `Channel<Int>` on try 1 |
-| `http_json_roundtrip` | **FAIL** (4 iters, 47.9s) | **PASS** (2 iters, 35.7s) | Multi-threaded HTTP/1.1 + JSON server & client |
-| `graph_bfs` | FAIL (wrong algo) | FAIL (compiled, wrong algo) | Both compiled; same 7B DFS/BFS slip |
-| **Total** | **5/8 (62.5%)** | **7/8 (87.5%)** | **+25 pts over pretrained raw Rust on 7B** |
+- **Ownership without lifetimes** — move-by-default plus explicit `.clone()`, checked *inside* Ferrite before `rustc` runs. Models never see a Rust borrow-checker error.
+- **Errors are repair instructions** — one `--json` diagnostic per run with exact `source_line`, `why`, `fix`, spec reference, and (when mechanically safe) a structured `auto_fix` edit.
+- **Deterministic `ferrite fix`** — mechanically repairs missing `.clone()`, missing `mut`, typos, redundant `try`, and cross-language muscle memory (`;`, `//`, `::`, `&&`/`||`/`!`, `vec![`, `println!(`, `List<T>{...}`, `.to_string()`, `.append()`, `.not()`, `i64`/`String`/`HashMap`) in `<1ms` and 0 LLM tokens.
 
-### `gemma4:e4b` (4B local model, 5 tasks)
+### What it does
 
-- `http_json_roundtrip`: **PASS@1 in 48.5s** (beat raw Rust's 2 iters / 49.9s — a 4B model wrote a full concurrent HTTP/1.1 + JSON server & client on try 1!)
-- `parallel_sum`: **PASS@1 in 7.5s** (faster than Rust's 9.1s!)
-- `shapes_enum`: **PASS** (2 iters), `json_config`: **PASS** (4 iters), `wordfreq`: FAIL → **4/5 (80%)** on a 4B model.
+- **Safe data structures**: `List<T>`, `Maybe<T>`, deterministic sorted `Map<K, V>` and `Set<T>` (`BTreeMap`/`BTreeSet`), plus **`Arena<T>` + Copy `Handle<T>`** for lifetime-free graphs and trees (`examples/graph_bfs.fer`)
+- **Zero-crate JSON & Networking**: built-in RFC 8259 `Json` (`json_parse`, `json_stringify`, exhaustive `match`, `.get()`, `.at()`), `TcpListener`, `TcpStream`, `HttpRes`, `http_get`, `http_post` (including chunked responses), `now_ms`, and `sleep_ms` (`examples/http_json_loopback.fer`)
+- **Structured OS concurrency**: real OS threads via `Channel<T>` + `let t = spawn { ... }` + `t.join()`, move-checked before `rustc` (`E003`/`E036`) with zero `async`, zero lifetimes, and zero `Arc<Mutex<_>>` boilerplate (`examples/parallel_workers.fer`)
+- **Static linter (`ferrite lint`)**: catches guaranteed channel `recv()` deadlocks (`W001`), detached `spawn` (`W002`), redundant last-use `.clone()` (`W003`), and exit-less `while true` loops (`W004`) in CLI, LSP, and Playground
+- **Modules, tests & projects**: multi-file `import "path.fer"` (`E033`–`E035`), first-class `test "name" { ... }` blocks, `ferrite init`, `ferrite.toml` manifests, and recursive directory `ferrite test`
+- **Complete local-LLM toolchain**: canonical `ferrite fmt`, interactive `ferrite repl`, native stdio `ferrite lsp` (diagnostics, lint warnings, formatting, hover types, dot-completion, Quick Fixes), `ferrite gbnf` for llama.cpp/Ollama constrained decoding, offline WASM Playground (`playground/`), VS Code extension (`editors/vscode/`), agent repair loop (`tools/agent_loop.py`), and Ferrite-vs-Rust benchmark harness (`tools/benchmark.mjs`)
 
-See [benchmarks/README.md](benchmarks/README.md) for full details and CLI usage.
+### Quick taste
 
-## Repository layout
+A self-contained multi-threaded HTTP/1.1 + JSON server & client — zero external crates, zero lifetimes, zero `unsafe`:
 
+```ferrite
+fn serve_once(listener: TcpListener) -> Bool throws {
+    let conn = try listener.accept()
+    while true {
+        match try conn.read_line() {
+            Maybe.Some(h) => { if h.is_empty() { break } },
+            Maybe.None => { break },
+        }
+    }
+    let body = "{\"status\":\"ok\",\"value\":123}"
+    let resp = "HTTP/1.1 200 OK\r\nContent-Length: " + body.len().to_str() + "\r\n\r\n" + body
+    try conn.write_str(resp)
+    conn.close()
+    return true
+}
+
+fn main() throws {
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let srv = spawn { let ok = catch serve_once(listener) { e => false } }
+    let resp = try http_get("http://" + addr + "/")
+    let data = try resp.json()
+    srv.join()
+    print("status = " + data.get("status").unwrap_or(Json.Null).as_str().unwrap_or("?"))
+    print("value = " + data.get("value").unwrap_or(Json.Null).as_int().unwrap_or(0).to_str())
+}
 ```
-compiler/          Zero-dependency Rust compiler crate (native binary + wasm32 core):
-                   lexer, parser, modules, project (ferrite.toml), type/move/effect/spawn
-                   checker, safe Rust codegen, Json/Channel/TCP/HTTP runtimes, static
-                   linter (W001–W004), formatter, auto-fixer, LSP, REPL, GBNF
-playground/        Offline HTML/CSS/JS interactive playground + compiled ferrite_wasm.wasm
-editors/vscode/    TypeScript VS Code extension, TextMate grammar, snippets, LSP client
-grammar/           Generated GBNF grammar (ferrite.gbnf) for llama.cpp / Ollama
-tools/             benchmark.mjs (Node Ferrite-vs-Rust harness) + agent_loop.py
-benchmarks/        Recorded 4B & 7B local-LLM benchmark reports
-examples/          15 runnable/testable programs (http_json_loopback, tcp_echo,
-                   parallel_workers, json_config, graph_bfs, sets_and_slices,
-                   modules_demo/, unit_tests, file_io, ...)
-errors/            24 diagnostic demo files (E001–E036)
-tests/             run_tests.py (63 checks), test_wasm.mjs, regression cases
-.github/workflows/ CI (Ubuntu test/WASM/lint) + Release (Linux/Windows/macOS binaries)
-ferrite.py         CLI shim (auto-dispatches to native Rust binary; --python for v0.2 fallback)
-ferrite_lang/      Legacy v0.2 stdlib-only Python prototype reference
-SPEC.md            Full v0.5 language specification
-MODEL_CARD.md      Compact grammar card for 4B–35B model system prompts
+
+### Live local-model benchmarks (4B & 7B)
+
+Measured with `tools/benchmark.mjs` on local Ollama models (`max-iters=4`, exact compiled stdout verification, **zero Ferrite pretraining** vs billions of tokens of Rust):
+
+| Model | Scope | Raw Rust (pretrained) | Ferrite v0.5 | Highlights |
+| --- | --- | --- | --- | --- |
+| `qwen2.5-coder:7b` (7B) | 8 tasks | 5/8 (62.5%) | **7/8 (87.5%)** | Beat Rust on `json_config` and `http_json_roundtrip`; `PASS@1` on `shapes_enum` and `parallel_sum` |
+| `gemma4:e4b` (4B) | 5 tasks | 5/5 (100%) | **4/5 (80%)** | **`PASS@1`** on both 4-thread `parallel_sum` (7.5s vs Rust 9.1s) and `http_json_roundtrip` (48.5s vs Rust 2 iters) |
+
+Run it yourself against Ollama, llama.cpp, LM Studio, or vLLM:
+
+```bash
+node tools/benchmark.mjs --model qwen2.5-coder:7b --max-iters 4
+python tools/agent_loop.py --model qwen2.5-coder:7b --autofix --prompt "Parse CSV ints and print their mean" --out mean.fer
 ```
+
+### Documentation
+
+| Page | What is in it |
+| --- | --- |
+| [Install guide](docs/install.md) | One-line installers, manual downloads, SHA-256 verification, building from source, VS Code setup, uninstall |
+| [Language specification](SPEC.md) | Complete v0.5 grammar, types, ownership rules, effects, stdlib, concurrency, networking, and error catalog (`E001`–`E036`, `W001`–`W004`) |
+| [Model card](MODEL_CARD.md) | Compact system-prompt grammar reference for 4B–35B local models |
+| [Benchmarks](benchmarks/README.md) | Full 4B & 7B Ferrite-vs-Rust benchmark tables and methodology |
+| [Playground](playground/index.html) | Zero-server browser compiler, Rust codegen inspector, linter, and one-click Auto-Fix powered by `ferrite_wasm.wasm` |
+| [VS Code extension](editors/vscode/package.json) | `.fer` syntax highlighting, snippets, and native `ferrite lsp` integration |
+| [GBNF grammar](grammar/ferrite.gbnf) | Grammar file for llama.cpp / Ollama constrained decoding |
+| [Changelog](CHANGELOG.md) | Version history from v0.1 through v0.5 |
+
+### Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/1-7x2/ferrite/issues). Before opening a pull request, read the [contributing guide](CONTRIBUTING.md). To report a security problem, see the [security policy](SECURITY.md).
+
+### License
+
+Ferrite is [MIT licensed](LICENSE).

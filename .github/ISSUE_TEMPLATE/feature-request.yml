@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a language feature, stdlib addition, diagnostic, or tooling improvement
+labels: ["enhancement"]
+body:
+  - type: checkboxes
+    id: verified
+    attributes:
+      label: Not asked for before
+      options:
+        - label: I searched open and closed issues and this hasn't been suggested yet.
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What task is hard today for users or 4B–35B local models in Ferrite?
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed design
+      description: Describe the minimal syntax/API and how it fits Ferrite's "one obvious way, zero lifetimes, zero unsafe" rules.
+    validations:
+      required: true
+
+  - type: textarea
+    id: model_impact
+    attributes:
+      label: Small-model impact
+      description: Does this keep `MODEL_CARD.md` short and prevent a real 4B–35B failure mode?
+    validations:
+      required: false

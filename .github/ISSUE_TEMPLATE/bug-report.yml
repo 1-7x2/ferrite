@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in Ferrite doesn't work the way it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What went wrong, and what you expected instead (for example, rustc rejecting accepted Ferrite code, a wrong diagnostic, or a broken auto-fix).
+      placeholder: Compiling a match block inside a loop fails in rustc...
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal .fer reproducer
+      description: Paste the smallest Ferrite program that triggers the issue.
+      render: rust
+    validations:
+      required: false
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Component
+      multiple: true
+      options:
+        - Compiler / codegen (`check`, `build`, `run`, `test`)
+        - Auto-fixer (`ferrite fix`)
+        - Static linter (`ferrite lint`)
+        - Formatter (`ferrite fmt`)
+        - Language Server (`ferrite lsp`)
+        - Interactive REPL (`ferrite repl`)
+        - Browser WASM Playground
+        - VS Code Extension
+        - Benchmarks / Agent Loop
+        - Install scripts (`install.ps1` / `install.sh`)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - WSL
+        - Browser (WASM)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `ferrite --version` or `git rev-parse --short HEAD`.
+      placeholder: ferrite 0.5.0
+    validations:
+      required: false
+
+  - type: input
+    id: model
+    attributes:
+      label: Local model (if relevant)
+      description: If this happened during an LLM loop or benchmark, which model & backend did you use?
+      placeholder: qwen2.5-coder:7b on Ollama
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Compiler output / logs
+      description: Paste the diagnostic, `--json` output, or `rustc` error.
+    validations:
+      required: false

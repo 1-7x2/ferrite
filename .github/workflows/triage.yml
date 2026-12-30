@@ -1,0 +1,121 @@
+# Keeps issues and pull requests tidy, modeled after Comedy Harness's Triage workflow.
+# No untrusted code is checked out or executed here: only labels, fixed comments, closing, and locking.
+name: Triage
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [labeled]
+  pull_request_target:
+    types: [opened, labeled]
+
+permissions: {}
+
+env:
+  GUARDED: |
+    release/minor
+    release/major
+    spam
+    needs info
+    contributor
+
+jobs:
+  label-guard:
+    if: (github.event_name == 'issues' || github.event_name == 'pull_request_target') && github.event.action == 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Remove maintainer-only labels set without write access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          SENDER: ${{ github.event.sender.login }}
+          ADDED: ${{ github.event.label.name }}
+        run: |
+          case "$SENDER" in 'github-actions[bot]'|'dependabot[bot]') exit 0 ;; esac
+          level=$(gh api "repos/$REPO/collaborators/$SENDER/permission" --jq .permission 2>/dev/null || echo none)
+          case "$level" in admin|maintain|write) exit 0 ;; esac
+          grep -qixF -- "$ADDED" <<< "$GUARDED" || exit 0
+          gh api --method DELETE "repos/$REPO/issues/$NUMBER/labels/$(jq -rn --arg l "$ADDED" '$l|@uri')" > /dev/null
+          gh api "repos/$REPO/issues/$NUMBER/comments" -f body="Only a maintainer can set the label \`$ADDED\`. A maintainer will review and apply it if appropriate." > /dev/null
+
+  spam:
+    if: >-
+      (github.event_name == 'issues' || github.event_name == 'pull_request_target')
+      && github.event.action == 'labeled' && github.event.label.name == 'spam'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Close and lock spam
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          SENDER: ${{ github.event.sender.login }}
+          KIND: ${{ github.event_name == 'issues' && 'issues' || 'pulls' }}
+        run: |
+          level=$(gh api "repos/$REPO/collaborators/$SENDER/permission" --jq .permission 2>/dev/null || echo none)
+          case "$level" in admin|maintain|write) ;; *) exit 0 ;; esac
+          gh api --method PATCH "repos/$REPO/$KIND/$NUMBER" -f state=closed > /dev/null
+          gh api --method PUT "repos/$REPO/issues/$NUMBER/lock" -f lock_reason=spam > /dev/null
+
+  close-quiet:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Close issues waiting 14 days on needs info
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          before=$(date -u -d '14 days ago' +%Y-%m-%d)
+          numbers=$(gh issue list --repo "$REPO" --state open --label 'needs info' --search "updated:<$before" --limit 50 --json number --jq '.[].number')
+          for n in $numbers; do
+            gh issue close "$n" --repo "$REPO" --reason 'not planned' --comment "Closing because this has been waiting for more information for 14 days. Reply with the missing details to reopen."
+          done
+
+  answered:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request
+      && github.event.comment.user.id == github.event.issue.user.id
+      && contains(github.event.issue.labels.*.name, 'needs info')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: gh issue edit "$ISSUE" --repo "$REPO" --remove-label 'needs info'
+
+  contributor:
+    if: >-
+      github.event_name == 'pull_request_target' && github.event.action == 'opened' && github.event.pull_request.user.type != 'Bot'
+      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/issues/$PR/labels" -f 'labels[]=contributor'

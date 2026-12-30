@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/1-7x2/ferrite/security/advisories/new
+    about: Please report security issues privately here, not in a public issue.
+  - name: Language specification (SPEC.md)
+    url: https://github.com/1-7x2/ferrite/blob/main/SPEC.md
+    about: Full Ferrite grammar, ownership rules, stdlib surface, and error catalog.
+  - name: Install guide
+    url: https://github.com/1-7x2/ferrite/blob/main/docs/install.md
+    about: Quick installers, manual downloads, building from source, and VS Code setup.
