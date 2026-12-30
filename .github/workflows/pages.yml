@@ -32,7 +32,7 @@ jobs:
       - name: Stage static playground
         run: |
           mkdir -p _site
-          cp playground/index.html playground/styles.css playground/app.js playground/ferrite_wasm.wasm playground/wasm_bundle.js _site/
+          cp playground/index.html playground/styles.css playground/app.js playground/ferrite.svg playground/ferrite_wasm.wasm playground/wasm_bundle.js _site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

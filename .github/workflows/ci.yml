@@ -1,4 +1,4 @@
-name: CI
+name: Build
 
 on:
   push:
@@ -11,48 +11,49 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Cancel stale PR runs, never main runs (so consecutive pushes on main don't mark CI as cancelled/failing).
+  # Cancel stale PR runs, never main runs (so consecutive pushes on main don't mark build as cancelled/failing).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   badge-running:
-    name: CI Badge (running)
+    name: Build Badge (running)
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Set CI badge to running
+      - name: Set build badge to running
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          payload='{"schemaVersion":1,"label":"CI","message":"running","color":"0ea5e9","cacheSeconds":300}'
+          payload='{"schemaVersion":1,"label":"build","message":"running","color":"0ea5e9","cacheSeconds":300}'
           b64=$(printf '%s\n' "$payload" | base64 -w0)
           for try in 1 2 3; do
-            meta=$(gh api "repos/$REPO/contents/ci.json?ref=badges" 2>/dev/null || true)
+            meta=$(gh api "repos/$REPO/contents/build.json?ref=badges" 2>/dev/null || true)
             sha=$(printf '%s' "$meta" | jq -r '.sha // empty')
             cur=$(printf '%s' "$meta" | jq -r '(.content // "") | gsub("\n"; "")')
             if [ -n "$cur" ] && [ "$cur" = "$b64" ]; then
-              echo "CI badge already 'running'."
+              echo "Build badge already 'running'."
               exit 0
             fi
             if [ -n "$sha" ]; then
-              gh api --method PUT "repos/$REPO/contents/ci.json" \
-                -f message="CI running (${GITHUB_SHA::7})" \
+              gh api --method PUT "repos/$REPO/contents/build.json" \
+                -f message="Build running (${GITHUB_SHA::7})" \
                 -f content="$b64" \
                 -f sha="$sha" \
-                -f branch=badges >/dev/null && { echo "CI badge -> running"; exit 0; }
+                -f branch=badges >/dev/null && { echo "Build badge -> running"; exit 0; }
             else
-              gh api --method PUT "repos/$REPO/contents/ci.json" \
-                -f message="CI running (${GITHUB_SHA::7})" \
+              gh api --method PUT "repos/$REPO/contents/build.json" \
+                -f message="Build running (${GITHUB_SHA::7})" \
                 -f content="$b64" \
-                -f branch=badges >/dev/null && { echo "CI badge -> running"; exit 0; }
+                -f branch=badges >/dev/null && { echo "Build badge -> running"; exit 0; }
             fi
             sleep 2
           done
           exit 1
+
   rust-lint:
     name: Rust fmt & Clippy
     runs-on: ubuntu-latest
@@ -108,19 +109,39 @@ jobs:
         run: cargo build --release --bin ferrite
       - name: Run full integration suite (63 checks)
         run: python tests/run_tests.py
-      - name: Run static linter on flagship examples
+      - name: Lint all examples & verify zero-unsafe Rust emission
         shell: bash
         run: |
-          "${{ matrix.bin }}" lint examples/parallel_workers.fer
-          "${{ matrix.bin }}" lint examples/tcp_echo.fer
-          "${{ matrix.bin }}" lint examples/http_json_loopback.fer
+          python - <<'PY'
+          import glob, os, re, subprocess, sys
+          bin_path = r"${{ matrix.bin }}"
+          files = sorted(
+              p for p in glob.glob("examples/*.fer")
+              if os.path.basename(p) != "unit_tests.fer"
+          ) + ["examples/modules_demo/main.fer"]
+          for f in files:
+              lr = subprocess.run([bin_path, "lint", f], capture_output=True, text=True)
+              if lr.returncode != 0:
+                  print(f"FAIL lint {f}:\n{lr.stdout}\n{lr.stderr}")
+                  sys.exit(1)
+              br = subprocess.run([bin_path, "build", f], capture_output=True, text=True)
+              if br.returncode != 0 or re.search(r"\bunsafe\b", br.stdout):
+                  print(f"FAIL safe-build {f} (exit={br.returncode}):\n{br.stderr}")
+                  sys.exit(1)
+          print(f"PASS  all {len(files)} examples pass static lint with zero warnings and emit zero-unsafe Rust")
+          PY
+      - name: Verify installer end-to-end (SHA-256 install + tamper rejection)
+        run: python tests/test_installer.py
 
   wasm-playground-and-repo:
-    name: WASM, Playground, VS Code & Installers
+    name: WASM, Playground, VS Code & Integrity
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -129,33 +150,69 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Build & verify WebAssembly compiler core
         run: |
+          cargo build --manifest-path compiler/Cargo.toml --release --bin ferrite
           cargo build --manifest-path compiler/Cargo.toml --lib --target wasm32-unknown-unknown --profile wasm-release
           cp compiler/target/wasm32-unknown-unknown/wasm-release/ferrite_core.wasm playground/ferrite_wasm.wasm
           node tests/test_wasm.mjs
-      - name: Check JavaScript syntax & VS Code JSON manifests
+      - name: Check GBNF sync, WASM offline bundle, versions, icons & zero Rust deps
         run: |
+          ./compiler/target/release/ferrite gbnf > /tmp/ferrite.gbnf
+          diff -u grammar/ferrite.gbnf /tmp/ferrite.gbnf
           node --check playground/app.js
+          node --check playground/wasm_bundle.js
           node --check tools/benchmark.mjs
-          node -e "
-            const fs = require('fs');
-            for (const f of [
-              'editors/vscode/package.json',
-              'editors/vscode/tsconfig.json',
-              'editors/vscode/language-configuration.json',
-              'editors/vscode/syntaxes/ferrite.tmLanguage.json',
-              'editors/vscode/snippets/ferrite.json',
-            ]) {
-              JSON.parse(fs.readFileSync(f, 'utf8'));
-              console.log('OK JSON:', f);
-            }
-          "
-      - name: Check POSIX installer syntax & required community files
+          node - <<'JS'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          // Verify offline base64 WASM bundle instantiates and exports core API
+          const m = fs.readFileSync("playground/wasm_bundle.js", "utf8").match(/"([A-Za-z0-9+/=]+)"/);
+          assert.ok(m, "playground/wasm_bundle.js missing base64 payload");
+          const buf = Buffer.from(m[1], "base64");
+          const mod = new WebAssembly.Module(buf);
+          const names = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
+          for (const exp of ["wasm_compile", "wasm_autofix", "wasm_format", "wasm_lint", "wasm_gbnf", "wasm_version"]) {
+            assert.ok(names.has(exp), `wasm_bundle.js missing export ${exp}`);
+          }
+          // Verify version consistency across Cargo.toml, pyproject.toml, and VS Code extension
+          const cargoVer = fs.readFileSync("compiler/Cargo.toml", "utf8").match(/^version\s*=\s*"([^"]+)"/m)[1];
+          const pyVer = fs.readFileSync("pyproject.toml", "utf8").match(/^version\s*=\s*"([^"]+)"/m)[1];
+          const vsVer = JSON.parse(fs.readFileSync("editors/vscode/package.json", "utf8")).version;
+          assert.equal(cargoVer, pyVer, `Cargo.toml (${cargoVer}) != pyproject.toml (${pyVer})`);
+          assert.equal(cargoVer, vsVer, `Cargo.toml (${cargoVer}) != editors/vscode/package.json (${vsVer})`);
+          // Verify zero external Rust crates
+          const lock = fs.readFileSync("compiler/Cargo.lock", "utf8");
+          const pkgs = [...lock.matchAll(/^name\s*=\s*"([^"]+)"/gm)].map((x) => x[1]);
+          assert.deepEqual(pkgs, ["ferrite-compiler"], `Unexpected external crates in Cargo.lock: ${pkgs}`);
+          // Verify VS Code JSON manifests
+          for (const f of [
+            "editors/vscode/package.json",
+            "editors/vscode/tsconfig.json",
+            "editors/vscode/language-configuration.json",
+            "editors/vscode/syntaxes/ferrite.tmLanguage.json",
+            "editors/vscode/snippets/ferrite.json",
+          ]) {
+            JSON.parse(fs.readFileSync(f, "utf8"));
+          }
+          // Verify logo icons match
+          const logoA = fs.readFileSync("assets/logo.svg", "utf8");
+          const logoB = fs.readFileSync("playground/ferrite.svg", "utf8");
+          assert.ok(logoA.includes("<svg"), "assets/logo.svg is not valid SVG");
+          assert.equal(logoA, logoB, "assets/logo.svg and playground/ferrite.svg differ");
+          console.log(`OK  GBNF sync, offline WASM bundle, zero-crate Cargo.lock, versions (${cargoVer}), icons & JSON manifests`);
+          JS
+      - name: Type-check VS Code TypeScript extension
+        working-directory: editors/vscode
         run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+      - name: Check Python syntax, POSIX installer & required community files
+        run: |
+          python -m py_compile ferrite.py ferrite_lang/*.py tools/agent_loop.py tests/run_tests.py tests/test_installer.py
           sh -n install.sh
-          for f in LICENSE README.md CONTRIBUTING.md SECURITY.md SPEC.md MODEL_CARD.md CHANGELOG.md docs/install.md assets/logo.svg grammar/ferrite.gbnf; do
+          for f in LICENSE README.md CONTRIBUTING.md SECURITY.md SPEC.md MODEL_CARD.md CHANGELOG.md docs/install.md assets/logo.svg playground/ferrite.svg grammar/ferrite.gbnf; do
             test -s "$f" || { echo "Missing or empty: $f"; exit 1; }
           done
-          echo "All community health files verified."
+          echo "All Python modules, installer syntax, and community health files verified."
 
   installer-ps1:
     name: PowerShell installer syntax
@@ -175,7 +232,7 @@ jobs:
           Write-Host "OK: install.ps1 is valid plain-ASCII PowerShell"
 
   badge-result:
-    name: CI Badge (final)
+    name: Build Badge (final)
     needs: [badge-running, rust-lint, test-matrix, wasm-playground-and-repo, installer-ps1]
     if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -184,7 +241,7 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Update CI badge from real check results
+      - name: Update build badge from real check results
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -198,7 +255,7 @@ jobs:
             msg="passing"
             color="brightgreen"
           else
-            # Cancelled or skipped: never mark CI as failing.
+            # Cancelled or skipped: never mark build as failing.
             active=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&per_page=10" \
               --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"' and (.status == "in_progress" or .status == "queued"))] | length' 2>/dev/null || echo 0)
             if [ "$active" -gt 0 ]; then
@@ -217,27 +274,27 @@ jobs:
             fi
           fi
 
-          payload=$(printf '{"schemaVersion":1,"label":"CI","message":"%s","color":"%s","cacheSeconds":300}' "$msg" "$color")
+          payload=$(printf '{"schemaVersion":1,"label":"build","message":"%s","color":"%s","cacheSeconds":300}' "$msg" "$color")
           b64=$(printf '%s\n' "$payload" | base64 -w0)
           for try in 1 2 3; do
-            meta=$(gh api "repos/$REPO/contents/ci.json?ref=badges" 2>/dev/null || true)
+            meta=$(gh api "repos/$REPO/contents/build.json?ref=badges" 2>/dev/null || true)
             sha=$(printf '%s' "$meta" | jq -r '.sha // empty')
             cur=$(printf '%s' "$meta" | jq -r '(.content // "") | gsub("\n"; "")')
             if [ -n "$cur" ] && [ "$cur" = "$b64" ]; then
-              echo "CI badge already '$msg'."
+              echo "Build badge already '$msg'."
               exit 0
             fi
             if [ -n "$sha" ]; then
-              gh api --method PUT "repos/$REPO/contents/ci.json" \
-                -f message="CI $msg (${GITHUB_SHA::7})" \
+              gh api --method PUT "repos/$REPO/contents/build.json" \
+                -f message="Build $msg (${GITHUB_SHA::7})" \
                 -f content="$b64" \
                 -f sha="$sha" \
-                -f branch=badges >/dev/null && { echo "CI badge -> $msg"; exit 0; }
+                -f branch=badges >/dev/null && { echo "Build badge -> $msg"; exit 0; }
             else
-              gh api --method PUT "repos/$REPO/contents/ci.json" \
-                -f message="CI $msg (${GITHUB_SHA::7})" \
+              gh api --method PUT "repos/$REPO/contents/build.json" \
+                -f message="Build $msg (${GITHUB_SHA::7})" \
                 -f content="$b64" \
-                -f branch=badges >/dev/null && { echo "CI badge -> $msg"; exit 0; }
+                -f branch=badges >/dev/null && { echo "Build badge -> $msg"; exit 0; }
             fi
             sleep 2
           done

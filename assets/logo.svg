@@ -1,18 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Ferrite logo">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f97316"/>
-      <stop offset="55%" stop-color="#ea580c"/>
-      <stop offset="100%" stop-color="#b91c1c"/>
-    </linearGradient>
-    <linearGradient id="shine" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="#0f131a"/>
-  <rect x="13" y="13" width="102" height="102" rx="22" fill="url(#bg)"/>
-  <rect x="13" y="13" width="102" height="51" rx="22" fill="url(#shine)"/>
-  <text x="64" y="82" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="58" font-weight="800" fill="#ffffff" letter-spacing="-2">Fe</text>
-  <text x="101" y="34" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#fff7ed" opacity="0.88">26</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 200" width="860" height="200" role="img" aria-label="Ferrite programming language logo">
+  <title>Ferrite</title>
+
+  
+  <g id="ferrite-icon" fill="#F97316">
+    <path fill-rule="evenodd" d="
+      M 92 20
+      L 148 56
+      L 158 114
+      L 122 178
+      L 52 176
+      L 22 128
+      L 34 62
+      Z
+      M 93 56
+      L 116 98
+      L 87 142
+      L 66 102
+      Z
+    " />
+  </g>
+
+  
+  <g id="ferrite-wordmark" fill="#F97316">
+    
+    <path d="
+      M 198 26 L 275 22 L 271 54 L 228 56 L 227 86
+      L 264 84 L 261 114 L 228 116 L 226 178 L 194 176
+      L 197 102 Z
+    " />
+
+    
+    <path d="
+      M 292 24 L 368 22 L 365 53 L 323 55 L 322 85
+      L 358 83 L 356 112 L 323 114 L 324 145 L 370 144
+      L 367 178 L 290 176 L 293 98 Z
+    " />
+
+    
+    <path fill-rule="evenodd" d="
+      M 387 25 L 442 22 Q 472 28 470 68 Q 468 96 446 106
+      L 474 176 L 441 178 L 418 114 L 417 177 L 385 176
+      L 388 100 Z
+      M 417 50 L 434 51 Q 442 66 435 84 L 417 85 Z
+    " />
+
+    
+    <path fill-rule="evenodd" d="
+      M 490 23 L 544 24 Q 575 30 572 70 Q 569 98 548 108
+      L 576 178 L 543 176 L 520 115 L 519 176 L 488 178
+      L 491 96 Z
+      M 519 51 L 537 52 Q 544 68 536 86 L 519 86 Z
+    " />
+
+    
+    <path d="
+      M 594 24 L 632 22 L 629 100 L 634 176 L 593 178
+      L 596 102 Z
+    " />
+
+    
+    <path d="
+      M 648 24 L 740 22 L 737 55 L 709 56 L 711 177
+      L 677 176 L 679 57 L 651 56 Z
+    " />
+
+    
+    <path d="
+      M 756 23 L 834 25 L 831 55 L 788 56 L 787 86
+      L 824 85 L 821 114 L 788 115 L 789 146 L 836 145
+      L 832 177 L 754 176 L 757 102 Z
+    " />
+  </g>
 </svg>

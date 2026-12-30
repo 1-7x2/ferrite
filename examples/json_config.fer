@@ -19,7 +19,7 @@ fn main() throws {
     print("app = " + app.clone())
     print("tls = " + tls.to_str())
     print("port0 = " + p0.to_str())
-    print("kind = " + describe(doc.clone()))
+    print("kind = " + describe(doc))
 
     let mut out = Map<Str, Json>()
     out.insert("ok", Json.Bool(true))

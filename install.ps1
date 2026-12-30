@@ -40,14 +40,16 @@
     $dest = Join-Path $installDir 'ferrite.exe'
     Copy-Item -LiteralPath $file -Destination $dest -Force
 
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not $userPath) { $userPath = '' }
-    $parts = $userPath -split ';' | Where-Object { $_ -ne '' }
-    if ($parts -notcontains $installDir) {
-      $nextPath = ($parts + $installDir) -join ';'
-      [Environment]::SetEnvironmentVariable('Path', $nextPath, 'User')
-      $env:Path = "$installDir;$env:Path"
-      Write-Host "Added $installDir to your user PATH (open a new terminal if 'ferrite' is not found)."
+    if (-not $env:FERRITE_NO_PATH_MODIFY) {
+      $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+      if (-not $userPath) { $userPath = '' }
+      $parts = $userPath -split ';' | Where-Object { $_ -ne '' }
+      if ($parts -notcontains $installDir) {
+        $nextPath = ($parts + $installDir) -join ';'
+        [Environment]::SetEnvironmentVariable('Path', $nextPath, 'User')
+        $env:Path = "$installDir;$env:Path"
+        Write-Host "Added $installDir to your user PATH (open a new terminal if 'ferrite' is not found)."
+      }
     }
 
     Write-Host "Installed Ferrite $version to $dest"

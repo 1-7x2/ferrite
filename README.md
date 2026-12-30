@@ -1,14 +1,12 @@
 <p align="center">
-  <img src="assets/logo.svg" width="112" alt="Ferrite logo">
+  <img src="assets/logo.svg" width="320" alt="Ferrite">
 </p>
-<h1 align="center">Ferrite</h1>
 <p align="center">A programming language designed for small local LLMs (4B–35B), with Rust's memory safety and native speed.<br>No lifetimes, no <code>&amp;</code> borrows, no <code>unsafe</code> compiles directly to safe Rust.</p>
 <p align="center">
-  <a href="https://github.com/1-7x2/ferrite/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/1-7x2/ferrite?style=flat-square&label=release"></a>
-  <a href="https://github.com/1-7x2/ferrite/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/1-7x2/ferrite/badges/ci.json&style=flat-square"></a>
+  <a href="https://github.com/1-7x2/ferrite/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/1-7x2/ferrite?style=flat-square&label=release&color=007ec6"></a>
+  <a href="https://github.com/1-7x2/ferrite/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/1-7x2/ferrite/badges/build.json&style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-green?style=flat-square"></a>
-  <a href="tests/run_tests.py"><img alt="Tests: 74 passing" src="https://img.shields.io/badge/tests-74_passing-f97316?style=flat-square"></a>
-  <a href="https://1-7x2.github.io/ferrite/"><img alt="WASM Playground" src="https://img.shields.io/badge/playground-WASM-38bdf8?style=flat-square"></a>
+  <a href="https://1-7x2.github.io/ferrite/"><img alt="WASM Playground" src="https://img.shields.io/badge/playground-WASM-F97316?style=flat-square"></a>
 </p>
 
 ---
