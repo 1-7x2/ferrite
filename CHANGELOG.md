@@ -1,45 +1,73 @@
 # Changelog
 
+## v0.3.0 — native Rust compiler, modules, Arena/Set, Auto-Fix, WASM Playground & VS Code
+
+### Compiler & Multi-Language Architecture
+- **Rewrote core compiler in zero-dependency Rust (`compiler/`)**: compiles to
+  both a native single binary (`ferrite`) and a ~300 KB stripped WebAssembly
+  module (`playground/ferrite_wasm.wasm`). Sub-millisecond checks, zero
+  external Cargo dependencies, zero `unsafe` in emitted Rust.
+- **Interactive Browser Playground (`playground/`)**: HTML + CSS + JS/TS UI
+  powered by `ferrite_wasm.wasm` with offline `wasm_bundle.js` fallback (works
+  directly over `file://` with zero server). Live Rust codegen, JSON diagnostic
+  inspector, GBNF viewer, canonical formatting, and one-click Auto-Fix.
+- **VS Code Language Extension (`editors/vscode/`)**: TypeScript LSP client,
+  TextMate syntax grammar (`ferrite.tmLanguage.json`), snippets, and Run/Test/Fix
+  commands.
+- **Local-LLM Benchmark Harness (`tools/benchmark.mjs`)**: zero-dependency
+  Node.js ESM suite evaluating Ferrite vs raw Rust on local Ollama/OpenAI
+  models with exact runtime verification.
+
+### Language v0.3
+- **Multi-file modules (`import "path.fer"`)**: relative imports with diamond
+  deduplication, missing-file (`E033`), circular-import (`E034`), and imported
+  `main` (`E035`) diagnostics.
+- **Ordered `Set<T>` (`BTreeSet<T>`)**: deterministic sorted iteration (`for x in s`,
+  `to_list()`), `insert`, `remove`, `contains`, `len`, `is_empty`, `clear`,
+  `clone`, plus `Set<T>([...])` / `List<T>([...])` initializers.
+- **Handle-based graphs (`Arena<T>` + Copy `Handle<T>`)**: zero-lifetime,
+  zero-`Rc<RefCell<_>>` graph/tree structures (`add`, `get`, `set`, `len`,
+  `is_empty`, `handles`, `clone`; `Handle<T>` is `Copy` and works in `Set`/`Map`).
+- **First-class unit tests (`test "desc" { ... }` + `ferrite test`)**: runs on
+  both executables and library modules without `fn main()`, with `assert(cond, msg) throws`.
+- **Safe systems/CLI I/O built-ins**: `args()`, `read_line()`, `read_file(path)`,
+  `write_file(path, content)`, `file_exists(path)`, `env_get(name)`, `eprint(x)`.
+- **Ergonomics for 4B–35B models**: statement block arms (`Variant(x) => { ... }`)
+  and `_` payload wildcards in `match`, optional type annotations on `let`,
+  `==`/`!=` (`PartialEq`) on structs and enums, UTF-8 char-safe `Str.slice()`,
+  `Str.lines()`, `Str.is_empty()`, `List.get()`, `List.slice()`, `List.remove()`,
+  `List.clear()`, `Maybe.or_throw()`, `Int/Float.min()/max()`, `Float.ceil()`.
+
+### Small-Model Tooling
+- **Deterministic Auto-Fixer (`ferrite fix`)**: repairs ownership (`E003`/`E005`/`E027`),
+  mutability (`E004`), redundant `try` (`E030`), Copy `.clone()` (`E012`), typos,
+  and cross-language muscle-memory bleed (`;`, `//`, `::`, `&&`/`||`/`!`, `vec![`,
+  `println!(`, `List<T>{...}`, bare enum variants, `Some`/`None`, `.not()`,
+  Rust/Python/JS method & type aliases like `.to_string()`, `.append()`, `i64`,
+  `String`, `Vec`, `HashMap`) in <1ms and 0 tokens.
+- **`source_line` in `--json` diagnostics**: embeds the exact offending source
+  line so small models never miscount line numbers during repair loops.
+- **GBNF grammar generator (`ferrite gbnf` → `grammar/ferrite.gbnf`)** for
+  llama.cpp / Ollama constrained decoding.
+- **Upgraded native LSP (`ferrite lsp`)**: added Quick Fix `codeAction`, `hover`
+  types, and type-aware dot-`completion` alongside diagnostics and formatting.
+- **Interactive REPL (`ferrite repl`)**: stateful session supporting `:show`,
+  `:rust`, `:clear`, `:help`, `:quit`.
+- **Upgraded `tools/agent_loop.py`**: supports `--autofix`, `--test`, `--gbnf`,
+  and native binary dispatch.
+
+### Tests & Benchmarks
+- Expanded suite to 7 Rust unit tests + **55 integration checks** (including
+  WASM verification).
+- Live `qwen2.5-coder:7b` benchmark: tuning diagnostics + `ferrite fix` lifted
+  Ferrite pass@4 from 1/5 (20%) to **4/5 (80%)**, matching pretrained raw Rust.
+
 ## v0.2.0 — prototype update
-
-### Language
-- Added built-in `Maybe<T>` (`Maybe.Some(x)`, `Maybe.None`, `Maybe<T>()`),
-  compiling to Rust `Option<T>`. Supports `match` with exhaustiveness checks,
-  `==`/`!=`, and methods `is_some()`, `is_none()`, `unwrap_or(default)`, `clone()`.
-- Added built-in ordered `Map<K, V>` compiling to `BTreeMap<K, V>` (deterministic
-  key order). Keys must be `Int`, `Str` or `Bool` (`E032`). Methods: `len`,
-  `is_empty`, `insert`, `get -> Maybe<V>`, `remove -> Maybe<V>`, `contains_key`,
-  `keys`, `values`, `clear`, `clone`.
-- Added `List.first()`, `List.last()` (return `Maybe<T>`), `List.sort()` (Int,
-  Float, Str, Bool), `List.reverse()`, and `Str.chars()`.
-- Contextual unification for `Maybe.None` in returns, arguments, struct fields,
-  list elements, variant payloads, match arms, and `catch` fallbacks; no-context
-  use reports `E031`.
-- Fixed loop move checking: moves in a `while` condition now report `E005`
-  instead of generating Rust that fails to compile.
-- Better type-mismatch hints for wrapping/unwrapping `Maybe` and printing
-  `Maybe`/`Map`; BOM-prefixed source files are accepted.
-
-### Tooling
-- `ferrite.py fmt [--check|--stdout] file.fer`: canonical, idempotent formatter
-  preserving comments and line structure.
-- `ferrite.py lsp`: stdio Language Server with diagnostics on open/change and
-  document formatting.
-- `ferrite.py --version`, `python -m ferrite_lang`.
-- `tools/agent_loop.py`: drives any OpenAI-compatible local model endpoint
-  through the JSON-diagnostic compile→fix loop.
-- `pyproject.toml` for `pip install -e .` (`ferrite` console script).
-- GitHub Actions CI workflow running the integration suite.
-
-### Tests & docs
-- New examples `wordfreq.fer` and `grades.fer`; new error demos for E031, E032,
-  E005 (while condition), and Maybe exhaustiveness; new regression cases for
-  maps, Maybe contexts, and list/Maybe methods.
-- Formatter, LSP, and mocked agent-loop tests; suite now 41 checks.
-- Updated `SPEC.md` (v0.2, tooling section, new error codes), `MODEL_CARD.md`,
-  and `README.md`.
+- Added `Maybe<T>`, ordered `Map<K, V>`, `List` helpers (`first`, `last`, `sort`,
+  `reverse`), `Str.chars()`, `fmt`, stdio LSP (diagnostics + formatting),
+  `tools/agent_loop.py`, CI, and 41 integration checks.
 
 ## v0.1.0 — initial prototype
-- Ferrite → safe Rust transpiler with move/type/exhaustiveness/effect checking,
-  one-error diagnostics (text + JSON), 5 examples, 14 diagnostic demos, and
-  25 integration tests.
+- Python Ferrite → safe Rust transpiler with move/type/exhaustiveness/effect
+  checking, one-error diagnostics (text + JSON), 5 examples, 14 error demos,
+  and 25 integration tests.

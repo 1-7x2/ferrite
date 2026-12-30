@@ -12,6 +12,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run integration suite
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run Rust compiler unit tests
+        working-directory: compiler
+        run: cargo test
+      - name: Build native Ferrite compiler binary
+        working-directory: compiler
+        run: cargo build --release --bin ferrite
+      - name: Build and verify WebAssembly compiler core
+        run: |
+          cargo build --manifest-path compiler/Cargo.toml --lib --target wasm32-unknown-unknown --profile wasm-release
+          cp compiler/target/wasm32-unknown-unknown/wasm-release/ferrite_core.wasm playground/ferrite_wasm.wasm
+          node tests/test_wasm.mjs
+      - name: Run full integration suite
         run: python tests/run_tests.py
