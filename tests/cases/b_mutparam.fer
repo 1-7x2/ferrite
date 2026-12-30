@@ -1,0 +1,12 @@
+fn fill(mut xs: List<Int>, n: Int) -> List<Int> {
+    let mut i = 0
+    while i < n {
+        xs.push(i)
+        i = i + 1
+    }
+    return xs
+}
+fn main() {
+    let xs = fill(List<Int>(), 5)
+    print(xs.len())
+}

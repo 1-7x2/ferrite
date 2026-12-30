@@ -1,0 +1,7 @@
+struct User { name: Str, age: Int }
+fn main() {
+    let u = User { name: "ann", age: 30 }
+    print(u.name.clone())
+    let n = u.name
+    print(n)
+}

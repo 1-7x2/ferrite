@@ -1,0 +1,11 @@
+fn take(s: Str) -> Int { return s.len() }
+enum E { A, B }
+fn main() {
+    let s = "hi"
+    let e = E.A
+    let n = match e {
+        E.A => take(s),
+        E.B => take(s),
+    }
+    print(n)
+}

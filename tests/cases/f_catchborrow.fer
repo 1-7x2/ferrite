@@ -1,0 +1,6 @@
+fn main() {
+    let backup = "fallback"
+    let n = catch "x".parse_int() { e => backup.len() }
+    print(n)
+    print(backup)
+}
