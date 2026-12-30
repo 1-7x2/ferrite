@@ -64,6 +64,61 @@ fn main() {
 `,
   },
   {
+    name: "Parallel Workers (Channel + spawn + Task)",
+    testMode: false,
+    code: `# Structured concurrency without async, lifetimes, or Arc<Mutex>!
+# Real OS threads communicating over owned Channel<T> messages.
+fn main() throws {
+    let ch = Channel<Int>()
+    let mut tasks = List<Task>()
+
+    for i in range(1, 5) {
+        let tx = ch.clone()
+        let t = spawn {
+            tx.send(i * i)
+        }
+        tasks.push(t)
+    }
+
+    for t in tasks {
+        t.join()
+    }
+    ch.close()
+
+    let mut sum = 0
+    while true {
+        match ch.try_recv() {
+            Maybe.Some(v) => {
+                sum = sum + v
+            },
+            Maybe.None => {
+                break
+            },
+        }
+    }
+    print("parallel sum of squares = " + sum.to_str())
+}
+`,
+  },
+  {
+    name: "Built-in Safe Json (Zero Crates)",
+    testMode: false,
+    code: `# Built-in Json enum + json_parse / json_stringify (0 external crates).
+fn main() throws {
+    let raw = "{\\"app\\":\\"ferrite\\",\\"ports\\":[8080,8443],\\"tls\\":true}"
+    let doc = try json_parse(raw)
+    let app = doc.get("app").unwrap_or(Json.Null).as_str().unwrap_or("?")
+    let port = doc.get("ports").unwrap_or(Json.Null).at(0).unwrap_or(Json.Null).as_int().unwrap_or(0)
+    print(app.clone() + ":" + port.to_str())
+
+    let mut out = Map<Str, Json>()
+    out.insert("ok", Json.Bool(true))
+    out.insert("app", Json.Str(app))
+    print(json_stringify(Json.Obj(out)))
+}
+`,
+  },
+  {
     name: "Broken Code (Click Auto-Fix!)",
     testMode: false,
     code: `// Typical 4B/7B model slip-ups: // comment, semicolons, missing mut,

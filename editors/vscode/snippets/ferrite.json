@@ -54,5 +54,23 @@
       "}"
     ],
     "description": "Define a built-in Ferrite unit test"
+  },
+  "Spawn Worker": {
+    "prefix": "spawn",
+    "body": [
+      "let ${1:tx} = ${2:ch}.clone()",
+      "let ${3:task} = spawn {",
+      "    ${1:tx}.send(${4:42})",
+      "}"
+    ],
+    "description": "Spawn a thread communicating over a Channel<T>"
+  },
+  "Parse JSON": {
+    "prefix": "json",
+    "body": [
+      "let ${1:doc} = try json_parse(${2:raw})",
+      "let ${3:val} = ${1:doc}.get(\"${4:key}\").unwrap_or(Json.Null).as_str().unwrap_or(\"\")"
+    ],
+    "description": "Parse JSON string and extract a string field safely"
   }
 }

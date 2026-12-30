@@ -48,7 +48,7 @@
       "patterns": [
         {
           "name": "keyword.control.ferrite",
-          "match": "\\b(if|else|while|for|in|break|continue|return|match|throws|throw|try|catch|import|test)\\b"
+          "match": "\\b(if|else|while|for|in|break|continue|return|match|throws|throw|try|catch|import|test|spawn)\\b"
         },
         {
           "name": "storage.type.ferrite",
@@ -68,7 +68,7 @@
       "patterns": [
         {
           "name": "support.type.primitive.ferrite",
-          "match": "\\b(Int|Float|Bool|Str|List|Map|Set|Maybe|Arena|Handle)\\b"
+          "match": "\\b(Int|Float|Bool|Str|List|Map|Set|Maybe|Arena|Handle|Channel|Task|Json)\\b"
         },
         {
           "name": "entity.name.type.ferrite",
@@ -80,7 +80,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.ferrite",
-          "match": "\\b(print|eprint|range|args|read_line|read_file|write_file|file_exists|env_get|assert)\\b"
+          "match": "\\b(print|eprint|range|args|read_line|read_file|write_file|file_exists|env_get|assert|json_parse|json_stringify)\\b"
         }
       ]
     },
