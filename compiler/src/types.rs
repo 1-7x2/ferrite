@@ -15,6 +15,9 @@ pub enum Type {
     Channel(Box<Type>),
     Task,
     Json,
+    TcpListener,
+    TcpStream,
+    HttpRes,
     User(String),
 }
 
@@ -64,6 +67,9 @@ impl Type {
             Type::Channel(t) => format!("Channel<{}>", t.tstr()),
             Type::Task => "Task".into(),
             Type::Json => "Json".into(),
+            Type::TcpListener => "TcpListener".into(),
+            Type::TcpStream => "TcpStream".into(),
+            Type::HttpRes => "HttpRes".into(),
             Type::User(name) => name.clone(),
         }
     }
@@ -85,6 +91,9 @@ impl Type {
             Type::Channel(t) => format!("__FerriteChannel<{}>", t.rtype()),
             Type::Task => "__FerriteTask".into(),
             Type::Json => "__FerriteJson".into(),
+            Type::TcpListener => "__FerriteTcpListener".into(),
+            Type::TcpStream => "__FerriteTcpStream".into(),
+            Type::HttpRes => "__FerriteHttpRes".into(),
             Type::User(name) => name.clone(),
         }
     }
@@ -108,6 +117,7 @@ impl Type {
             | Type::Str
             | Type::Handle(_)
             | Type::Json
+            | Type::HttpRes
             | Type::User(_) => true,
             Type::List(t) | Type::Maybe(t) | Type::Set(t) | Type::Arena(t) => {
                 matches!(**t, Type::Unknown) || t.comparable()
@@ -116,7 +126,12 @@ impl Type {
                 (matches!(**k, Type::Unknown) || k.comparable())
                     && (matches!(**v, Type::Unknown) || v.comparable())
             }
-            Type::Channel(_) | Type::Task | Type::Unit | Type::Unknown => false,
+            Type::Channel(_)
+            | Type::Task
+            | Type::TcpListener
+            | Type::TcpStream
+            | Type::Unit
+            | Type::Unknown => false,
         }
     }
 
@@ -176,6 +191,12 @@ pub const RESERVED_BUILTINS: &[&str] = &[
     "assert",
     "json_parse",
     "json_stringify",
+    "tcp_listen",
+    "tcp_connect",
+    "http_get",
+    "http_post",
+    "now_ms",
+    "sleep_ms",
     "List",
     "Map",
     "Maybe",
@@ -185,6 +206,9 @@ pub const RESERVED_BUILTINS: &[&str] = &[
     "Channel",
     "Task",
     "Json",
+    "TcpListener",
+    "TcpStream",
+    "HttpRes",
     "Int",
     "Float",
     "Bool",

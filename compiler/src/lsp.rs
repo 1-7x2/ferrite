@@ -14,6 +14,7 @@ use crate::diagnostics::{FerriteError, VERSION};
 use crate::formatter::format_source;
 use crate::json_mini::{parse_json, Json};
 use crate::lexer::KEYWORDS;
+use crate::lint::{lint_items, LintWarning};
 use crate::modules::{load_program, FsLoader};
 
 fn read_message<R: BufRead>(reader: &mut R) -> Option<Json> {
@@ -73,25 +74,41 @@ fn uri_to_path(uri: &str) -> String {
     }
 }
 
-fn analyze(uri: &str, text: &str) -> (Option<FerriteError>, CheckMetadata) {
+fn analyze(uri: &str, text: &str) -> (Option<FerriteError>, Vec<LintWarning>, CheckMetadata) {
     let path = uri_to_path(uri);
     let loader = FsLoader;
     match load_program(text, &path, &loader) {
-        Ok(loaded) => match Checker::new(loaded.items) {
+        Ok(loaded) => match Checker::new(loaded.items.clone()) {
             Ok(mut chk) => {
                 let res = chk.run(CompileMode::Program);
                 match res {
-                    Ok(_) => (None, chk.meta),
-                    Err(e) => (Some(e), chk.meta),
+                    Ok(_) => (None, lint_items(&loaded.items), chk.meta),
+                    Err(e) => (Some(e), Vec::new(), chk.meta),
                 }
             }
-            Err(e) => (Some(e), CheckMetadata::default()),
+            Err(e) => (Some(e), Vec::new(), CheckMetadata::default()),
         },
-        Err(e) => {
-            // Even when parsing fails, harvest partial metadata if lex/parse isn't fatal
-            (Some(e), CheckMetadata::default())
-        }
+        Err(e) => (Some(e), Vec::new(), CheckMetadata::default()),
     }
+}
+
+fn warn_json(w: &LintWarning) -> Json {
+    let line = w.line.saturating_sub(1) as f64;
+    let col = w.col.saturating_sub(1) as f64;
+    let msg = format!("{}\nwhy: {}\nfix: {}", w.message, w.why, w.fix);
+    obj(vec![
+        (
+            "range",
+            obj(vec![
+                ("start", obj(vec![("line", Json::Num(line)), ("character", Json::Num(col))])),
+                ("end", obj(vec![("line", Json::Num(line)), ("character", Json::Num(col + 1.0))])),
+            ]),
+        ),
+        ("severity", Json::Num(2.0)),
+        ("code", Json::Str(w.code.clone())),
+        ("source", Json::Str("ferrite-lint".into())),
+        ("message", Json::Str(msg)),
+    ])
 }
 
 fn diag_json(err: &FerriteError) -> Json {
@@ -125,11 +142,19 @@ fn diag_json(err: &FerriteError) -> Json {
     ])
 }
 
-fn publish_diagnostics<W: Write>(writer: &mut W, uri: &str, err: Option<&FerriteError>) {
-    let diags = match err {
-        Some(e) => vec![diag_json(e)],
-        None => vec![],
-    };
+fn publish_diagnostics<W: Write>(
+    writer: &mut W,
+    uri: &str,
+    err: Option<&FerriteError>,
+    warnings: &[LintWarning],
+) {
+    let mut diags = Vec::new();
+    if let Some(e) = err {
+        diags.push(diag_json(e));
+    }
+    for w in warnings {
+        diags.push(warn_json(w));
+    }
     send_message(
         writer,
         &obj(vec![
@@ -327,6 +352,12 @@ fn completions_at(text: &str, meta: &CheckMetadata, line0: usize, col0: usize) -
         ("assert", "assert(cond: Bool, msg: Str) throws"),
         ("json_parse", "json_parse(src: Str) -> Json throws"),
         ("json_stringify", "json_stringify(val: Json) -> Str"),
+        ("tcp_listen", "tcp_listen(addr: Str) -> TcpListener throws"),
+        ("tcp_connect", "tcp_connect(addr: Str) -> TcpStream throws"),
+        ("http_get", "http_get(url: Str) -> HttpRes throws"),
+        ("http_post", "http_post(url: Str, body: Str) -> HttpRes throws"),
+        ("now_ms", "now_ms() -> Int"),
+        ("sleep_ms", "sleep_ms(ms: Int)"),
     ] {
         items.push(obj(vec![
             ("label", Json::Str(bname.into())),
@@ -426,8 +457,8 @@ pub fn run_lsp() -> i32 {
                 if let Some(td) = params.and_then(|p| p.get("textDocument")) {
                     let uri = td.get("uri").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let text = td.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let (err, meta) = analyze(&uri, &text);
-                    publish_diagnostics(&mut writer, &uri, err.as_ref());
+                    let (err, warns, meta) = analyze(&uri, &text);
+                    publish_diagnostics(&mut writer, &uri, err.as_ref(), &warns);
                     docs.insert(uri.clone(), text);
                     last_errs.insert(uri.clone(), err);
                     metas.insert(uri, meta);
@@ -443,8 +474,8 @@ pub fn run_lsp() -> i32 {
                 if let Some(changes) = params.and_then(|p| p.get("contentChanges")).and_then(|v| v.as_arr()) {
                     if let Some(last) = changes.last() {
                         let text = last.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let (err, meta) = analyze(&uri, &text);
-                        publish_diagnostics(&mut writer, &uri, err.as_ref());
+                        let (err, warns, meta) = analyze(&uri, &text);
+                        publish_diagnostics(&mut writer, &uri, err.as_ref(), &warns);
                         docs.insert(uri.clone(), text);
                         last_errs.insert(uri.clone(), err);
                         if !meta.hovers.is_empty() || !meta.fn_sigs.is_empty() {
@@ -463,7 +494,7 @@ pub fn run_lsp() -> i32 {
                 docs.remove(&uri);
                 last_errs.remove(&uri);
                 metas.remove(&uri);
-                publish_diagnostics(&mut writer, &uri, None);
+                publish_diagnostics(&mut writer, &uri, None, &[]);
             }
             "textDocument/formatting" => {
                 if let Some(id) = mid {

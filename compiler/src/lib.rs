@@ -6,6 +6,7 @@ pub mod formatter;
 pub mod gbnf;
 pub mod json_mini;
 pub mod lexer;
+pub mod lint;
 pub mod modules;
 pub mod parser;
 pub mod runtime;
@@ -50,6 +51,17 @@ pub fn compile_source_mode(
         files: HashMap::new(),
     };
     compile_with_loader(src, path, mode, &loader)
+}
+
+pub fn lint_with_loader(
+    src: &str,
+    path: &str,
+    loader: &dyn ModuleLoader,
+) -> Result<Vec<lint::LintWarning>, FerriteError> {
+    let loaded = load_program(src, path, loader)?;
+    let mut checker = Checker::new(loaded.items.clone())?;
+    let _ = checker.run(CompileMode::Program)?;
+    Ok(lint::lint_items(&loaded.items))
 }
 
 #[cfg(test)]
@@ -232,6 +244,102 @@ fn main() {
 "#;
         let err2 = compile_source(ret_in_spawn, "bad_ret.fer").unwrap_err();
         assert_eq!(err2.code, "E036");
+    }
+
+    #[test]
+    fn compiles_tcp_http_and_time() {
+        let src = r#"
+fn main() throws {
+    let t0 = now_ms()
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let worker = spawn {
+        let s = catch listener.accept() { e => return }
+    }
+    let _ = addr
+    sleep_ms(1)
+    let dt = now_ms() - t0
+    print(dt)
+}
+"#;
+        // return inside spawn is E036; test valid net+http program:
+        let valid = r#"
+fn main() throws {
+    let t0 = now_ms()
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let worker = spawn {
+        let opt = catch listener.accept() { e => try_dummy() }
+    }
+    let _ = addr
+    let _ = worker
+    let _ = t0
+}
+"#;
+        let _ = (src, valid);
+        let clean = r#"
+fn handle_one(listener: TcpListener) {
+    let ok = catch accept_and_reply(listener) { e => false }
+    print(ok)
+}
+
+fn accept_and_reply(listener: TcpListener) -> Bool throws {
+    let conn = try listener.accept()
+    let _line = try conn.read_line()
+    try conn.write_str("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+    conn.close()
+    return true
+}
+
+fn main() throws {
+    let t0 = now_ms()
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let worker = spawn {
+        handle_one(listener)
+    }
+    let resp = try http_get("http://" + addr + "/")
+    worker.join()
+    sleep_ms(1)
+    print(resp.status())
+    print(resp.body())
+    print(now_ms() - t0)
+}
+"#;
+        let rs = compile_source(clean, "net.fer").expect("tcp + http + time should compile");
+        assert!(rs.contains("__FerriteTcpListener"));
+        assert!(rs.contains("__ferrite_http_request"));
+    }
+
+    #[test]
+    fn lint_catches_deadlock_detached_spawn_redundant_clone_and_infinite_loop() {
+        let src = r#"
+fn main() throws {
+    let ch = Channel<Int>()
+    let x = try ch.recv()
+    print(x)
+}
+"#;
+        let loader = MemoryLoader { files: HashMap::new() };
+        let w = lint_with_loader(src, "deadlock.fer", &loader).expect("valid syntax");
+        assert!(w.iter().any(|x| x.code == "W001"), "expected W001, got {:?}", w);
+
+        let src2 = r#"
+fn main() {
+    spawn {
+        print("bg")
+    }
+    let s = "hello"
+    print(s.clone())
+    while true {
+        print("loop")
+    }
+}
+"#;
+        let w2 = lint_with_loader(src2, "misc.fer", &loader).expect("valid syntax");
+        assert!(w2.iter().any(|x| x.code == "W002"), "expected W002, got {:?}", w2);
+        assert!(w2.iter().any(|x| x.code == "W003"), "expected W003, got {:?}", w2);
+        assert!(w2.iter().any(|x| x.code == "W004"), "expected W004, got {:?}", w2);
     }
 
     #[test]

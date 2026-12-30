@@ -10,6 +10,8 @@ pub struct RuntimeNeeds {
     pub assert_fn: bool,
     pub json: bool,
     pub concurrency: bool,
+    pub net: bool,
+    pub http: bool,
 }
 
 impl RuntimeNeeds {
@@ -25,6 +27,14 @@ impl RuntimeNeeds {
         }
         if self.concurrency {
             out.push_str(CONCURRENCY_RUNTIME);
+            out.push('\n');
+        }
+        if self.net {
+            out.push_str(NET_RUNTIME);
+            out.push('\n');
+        }
+        if self.http {
+            out.push_str(HTTP_RUNTIME);
             out.push('\n');
         }
         if self.str_slice {
@@ -445,5 +455,184 @@ const READ_LINE_RUNTIME: &str = r#"fn __ferrite_read_line() -> Option<String> {
 
 const ASSERT_RUNTIME: &str = r#"fn __ferrite_assert(cond: bool, msg: String) -> Result<(), String> {
     if cond { Ok(()) } else { Err(format!("assertion failed: {}", msg)) }
+}
+"#;
+
+const NET_RUNTIME: &str = r#"#[derive(Clone)]
+struct __FerriteTcpListener {
+    inner: std::sync::Arc<std::net::TcpListener>,
+}
+impl PartialEq for __FerriteTcpListener {
+    fn eq(&self, other: &Self) -> bool { std::sync::Arc::ptr_eq(&self.inner, &other.inner) }
+}
+impl __FerriteTcpListener {
+    fn bind(addr: &String) -> Result<Self, String> {
+        std::net::TcpListener::bind(addr.as_str())
+            .map(|l| Self { inner: std::sync::Arc::new(l) })
+            .map_err(|e| format!("tcp_listen failed on {}: {}", addr, e))
+    }
+    fn local_addr(&self) -> String {
+        self.inner.local_addr().map(|a| a.to_string()).unwrap_or_default()
+    }
+    fn accept(&self) -> Result<__FerriteTcpStream, String> {
+        let (stream, _) = self.inner.accept().map_err(|e| format!("tcp accept failed: {}", e))?;
+        Ok(__FerriteTcpStream::from_std(stream))
+    }
+}
+
+#[derive(Clone)]
+struct __FerriteTcpStream {
+    inner: std::sync::Arc<std::sync::Mutex<std::io::BufReader<std::net::TcpStream>>>,
+}
+impl PartialEq for __FerriteTcpStream {
+    fn eq(&self, other: &Self) -> bool { std::sync::Arc::ptr_eq(&self.inner, &other.inner) }
+}
+impl __FerriteTcpStream {
+    fn from_std(stream: std::net::TcpStream) -> Self {
+        Self { inner: std::sync::Arc::new(std::sync::Mutex::new(std::io::BufReader::new(stream))) }
+    }
+    fn connect(addr: &String) -> Result<Self, String> {
+        std::net::TcpStream::connect(addr.as_str())
+            .map(Self::from_std)
+            .map_err(|e| format!("tcp_connect failed to {}: {}", addr, e))
+    }
+    fn peer_addr(&self) -> String {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_ref().peer_addr().map(|a| a.to_string()).unwrap_or_default()
+    }
+    fn write_str(&self, data: &String) -> Result<(), String> {
+        use std::io::Write;
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_mut().write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+        g.get_mut().flush().map_err(|e| e.to_string())
+    }
+    fn read_line(&self) -> Result<Option<String>, String> {
+        use std::io::BufRead;
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut line = String::new();
+        let n = g.read_line(&mut line).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Ok(None);
+        }
+        while line.ends_with('\n') || line.ends_with('\r') {
+            line.pop();
+        }
+        Ok(Some(line))
+    }
+    fn read_all(&self) -> Result<String, String> {
+        use std::io::Read;
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut buf = String::new();
+        g.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+        Ok(buf)
+    }
+    fn close(&self) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = g.get_ref().shutdown(std::net::Shutdown::Both);
+    }
+}
+"#;
+
+const HTTP_RUNTIME: &str = r#"#[derive(Clone, PartialEq)]
+struct __FerriteHttpRes {
+    status: i64,
+    headers: std::collections::BTreeMap<String, String>,
+    body: String,
+}
+impl __FerriteHttpRes {
+    fn status(&self) -> i64 { self.status }
+    fn body(&self) -> String { self.body.clone() }
+    fn header(&self, name: &String) -> Option<String> {
+        self.headers.get(&name.to_lowercase()).cloned()
+    }
+}
+fn __ferrite_decode_chunked(raw: &str) -> String {
+    let mut out = String::new();
+    let mut rest = raw;
+    loop {
+        let Some((size_line, after)) = rest.split_once("\r\n") else { break; };
+        let hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(n) = usize::from_str_radix(hex, 16) else { break; };
+        if n == 0 || after.len() < n { break; }
+        out.push_str(&after[..n]);
+        rest = after[n..].strip_prefix("\r\n").unwrap_or(&after[n..]);
+    }
+    out
+}
+fn __ferrite_http_request(method: &str, url: &String, body: Option<&String>) -> Result<__FerriteHttpRes, String> {
+    use std::io::{Read, Write};
+    if url.starts_with("https://") {
+        return Err("https:// is not supported by zero-crate stdlib http_get/http_post (use plain http://)".into());
+    }
+    let rest = url.strip_prefix("http://").ok_or_else(|| format!("URL must start with http://, got {}", url))?;
+    let (host_port, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    if host_port.is_empty() {
+        return Err("URL missing host".into());
+    }
+    let addr = if host_port.contains(':') {
+        host_port.to_string()
+    } else {
+        format!("{}:80", host_port)
+    };
+    let mut stream = std::net::TcpStream::connect(&addr)
+        .map_err(|e| format!("http {} connect failed to {}: {}", method, addr, e))?;
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(15)));
+
+    let mut req = format!(
+        "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ferrite/0.5\r\nConnection: close\r\n",
+        method, path, host_port
+    );
+    if let Some(b) = body {
+        let trimmed = b.trim_start();
+        let ct = if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            "application/json"
+        } else {
+            "text/plain; charset=utf-8"
+        };
+        req.push_str(&format!("Content-Type: {}\r\nContent-Length: {}\r\n\r\n{}", ct, b.len(), b));
+    } else {
+        req.push_str("\r\n");
+    }
+    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    stream.flush().map_err(|e| e.to_string())?;
+
+    let mut raw_bytes = Vec::new();
+    stream.read_to_end(&mut raw_bytes).map_err(|e| e.to_string())?;
+    let raw = String::from_utf8_lossy(&raw_bytes).into_owned();
+
+    let (head, body_part) = if let Some(p) = raw.split_once("\r\n\r\n") {
+        p
+    } else if let Some(p) = raw.split_once("\n\n") {
+        p
+    } else {
+        return Err("invalid HTTP response (missing header/body separator)".into());
+    };
+    let mut lines = head.lines();
+    let status_line = lines.next().ok_or_else(|| "empty HTTP response".to_string())?;
+    let status: i64 = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<i64>().ok())
+        .ok_or_else(|| format!("invalid HTTP status line: {}", status_line))?;
+    let mut headers = std::collections::BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_lowercase(), v.trim().to_string());
+        }
+    }
+    let final_body = if headers
+        .get("transfer-encoding")
+        .map(|v| v.to_lowercase().contains("chunked"))
+        .unwrap_or(false)
+    {
+        __ferrite_decode_chunked(body_part)
+    } else {
+        body_part.to_string()
+    };
+    Ok(__FerriteHttpRes { status, headers, body: final_body })
 }
 "#;

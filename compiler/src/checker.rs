@@ -295,6 +295,12 @@ impl Checker {
                 "assert",
                 "json_parse",
                 "json_stringify",
+                "tcp_listen",
+                "tcp_connect",
+                "http_get",
+                "http_post",
+                "now_ms",
+                "sleep_ms",
                 "Maybe",
                 "Map",
                 "Set",
@@ -303,6 +309,9 @@ impl Checker {
                 "Channel",
                 "Task",
                 "Json",
+                "TcpListener",
+                "TcpStream",
+                "HttpRes",
             ]
             .iter()
             .map(|s| s.to_string()),
@@ -573,6 +582,14 @@ impl Checker {
             }
             Type::Json => {
                 self.runtime.json = true;
+                Ok(())
+            }
+            Type::TcpListener | Type::TcpStream => {
+                self.runtime.net = true;
+                Ok(())
+            }
+            Type::HttpRes => {
+                self.runtime.http = true;
                 Ok(())
             }
             Type::Set(inner) => {
@@ -1832,6 +1849,103 @@ impl Checker {
                     self.last_call_threw = false;
                     return Ok((Type::Str, format!("__ferrite_json_stringify(&({}))", c0)));
                 }
+                "tcp_listen" => {
+                    if args.len() != 1 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`tcp_listen` takes 1 argument (addr: Str)", span.line, span.col)
+                                .fix("write `try tcp_listen(\"127.0.0.1:8080\")`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `addr` of tcp_listen")?;
+                    self.consume(&args[0], &t0)?;
+                    self.require_throws("tcp_listen", span)?;
+                    self.runtime.net = true;
+                    self.last_call_threw = true;
+                    return Ok((Type::TcpListener, format!("__FerriteTcpListener::bind(&({}))", c0)));
+                }
+                "tcp_connect" => {
+                    if args.len() != 1 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`tcp_connect` takes 1 argument (addr: Str)", span.line, span.col)
+                                .fix("write `try tcp_connect(\"127.0.0.1:8080\")`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `addr` of tcp_connect")?;
+                    self.consume(&args[0], &t0)?;
+                    self.require_throws("tcp_connect", span)?;
+                    self.runtime.net = true;
+                    self.last_call_threw = true;
+                    return Ok((Type::TcpStream, format!("__FerriteTcpStream::connect(&({}))", c0)));
+                }
+                "http_get" => {
+                    if args.len() != 1 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`http_get` takes 1 argument (url: Str)", span.line, span.col)
+                                .fix("write `try http_get(\"http://127.0.0.1:8080/\")`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `url` of http_get")?;
+                    self.consume(&args[0], &t0)?;
+                    self.require_throws("http_get", span)?;
+                    self.runtime.http = true;
+                    self.last_call_threw = true;
+                    return Ok((Type::HttpRes, format!("__ferrite_http_request(\"GET\", &({}), None)", c0)));
+                }
+                "http_post" => {
+                    if args.len() != 2 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`http_post` takes 2 arguments (url: Str, body: Str)", span.line, span.col)
+                                .fix("write `try http_post(url, body)`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `url` of http_post")?;
+                    self.consume(&args[0], &t0)?;
+                    let (t1, c1) = self.expr(&args[1])?;
+                    self.expect_type(&t1, &Type::Str, args[1].span, "parameter `body` of http_post")?;
+                    self.consume(&args[1], &t1)?;
+                    self.require_throws("http_post", span)?;
+                    self.runtime.http = true;
+                    self.last_call_threw = true;
+                    return Ok((Type::HttpRes, format!("__ferrite_http_request(\"POST\", &({}), Some(&({})))", c0, c1)));
+                }
+                "now_ms" => {
+                    if !args.is_empty() {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`now_ms()` takes 0 arguments", span.line, span.col)
+                                .fix("write `now_ms()`")
+                                .rule("§8"),
+                        ));
+                    }
+                    self.last_call_threw = false;
+                    return Ok((
+                        Type::Int,
+                        "std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_millis() as i64).unwrap_or(0)".into(),
+                    ));
+                }
+                "sleep_ms" => {
+                    if args.len() != 1 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`sleep_ms` takes 1 argument (ms: Int)", span.line, span.col)
+                                .fix("write `sleep_ms(100)`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Int, args[0].span, "parameter `ms` of sleep_ms")?;
+                    self.last_call_threw = false;
+                    return Ok((
+                        Type::Unit,
+                        format!("std::thread::sleep(std::time::Duration::from_millis(({}).max(0) as u64))", c0),
+                    ));
+                }
                 _ => {}
             }
 
@@ -1940,6 +2054,12 @@ impl Checker {
                             "assert",
                             "json_parse",
                             "json_stringify",
+                            "tcp_listen",
+                            "tcp_connect",
+                            "http_get",
+                            "http_post",
+                            "now_ms",
+                            "sleep_ms",
                         ]
                         .iter()
                         .map(|s| s.to_string()),
@@ -2214,6 +2334,9 @@ impl Checker {
                 Type::Json => "use `.get(key)`, `.at(idx)`, `.as_str()`, `.as_int()`, or `match`",
                 Type::Channel(_) => "use `.send(x)`, `.recv()`, `.try_recv()`, `.close()`",
                 Type::Task => "use `.join()` or `.is_done()`",
+                Type::TcpListener => "use `.accept()` or `.local_addr()`",
+                Type::TcpStream => "use `.read_line()`, `.read_all()`, `.write_str(s)`, or `.close()`",
+                Type::HttpRes => "use `.status()`, `.body()`, `.header(name)`, or `.json()`",
                 _ => "field access `.name` works on structs only",
             };
             return Err(self.attach_file(
@@ -3455,6 +3578,32 @@ impl Checker {
                     clone_spec(rt),
                 ]);
             }
+            Type::TcpListener => {
+                out.extend([
+                    MethodSpec::ro("local_addr", vec![], Type::Str),
+                    MethodSpec::throws("accept", vec![], Type::TcpStream),
+                    clone_spec(rt),
+                ]);
+            }
+            Type::TcpStream => {
+                out.extend([
+                    MethodSpec::ro("peer_addr", vec![], Type::Str),
+                    MethodSpec::throws("write_str", vec![Type::Str], Type::Unit),
+                    MethodSpec::throws("read_line", vec![], Type::maybe(Type::Str)),
+                    MethodSpec::throws("read_all", vec![], Type::Str),
+                    MethodSpec::ro("close", vec![], Type::Unit),
+                    clone_spec(rt),
+                ]);
+            }
+            Type::HttpRes => {
+                out.extend([
+                    MethodSpec::ro("status", vec![], Type::Int),
+                    MethodSpec::ro("body", vec![], Type::Str),
+                    MethodSpec::ro("header", vec![Type::Str], Type::maybe(Type::Str)),
+                    MethodSpec::throws("json", vec![], Type::Json),
+                    clone_spec(rt),
+                ]);
+            }
             Type::User(sname) => {
                 if matches!(self.items.get(sname), Some(TopItem::Struct(_))) {
                     out.push(clone_spec(rt));
@@ -3624,6 +3773,29 @@ impl Checker {
                 "is_done" => format!("({}).is_done()", r),
                 _ => unreachable!(),
             },
+            Type::TcpListener => match name {
+                "local_addr" => format!("({}).local_addr()", r),
+                "accept" => format!("({}).accept()", r),
+                _ => unreachable!(),
+            },
+            Type::TcpStream => match name {
+                "peer_addr" => format!("({}).peer_addr()", r),
+                "write_str" => format!("({}).write_str(&({}))", r, a[0]),
+                "read_line" => format!("({}).read_line()", r),
+                "read_all" => format!("({}).read_all()", r),
+                "close" => format!("({}).close()", r),
+                _ => unreachable!(),
+            },
+            Type::HttpRes => match name {
+                "status" => format!("({}).status()", r),
+                "body" => format!("({}).body()", r),
+                "header" => format!("({}).header(&({}))", r, a[0]),
+                "json" => {
+                    self.runtime.json = true;
+                    format!("__ferrite_json_parse(&({}).body())", r)
+                }
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         }
     }
@@ -3656,6 +3828,10 @@ fn method_alias(rt: &Type, name: &str) -> Option<&'static str> {
         (Type::Channel(_), "push") => Some("send"),
         (Type::Channel(_), "pop" | "receive") => Some("recv"),
         (Type::Task, "wait" | "await") => Some("join"),
+        (Type::TcpStream, "write" | "send") => Some("write_str"),
+        (Type::TcpStream, "read" | "read_to_string") => Some("read_all"),
+        (Type::HttpRes, "text") => Some("body"),
+        (Type::HttpRes, "status_code") => Some("status"),
         _ => None,
     }
 }

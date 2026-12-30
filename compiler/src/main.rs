@@ -10,6 +10,7 @@ use ferrite_core::compile_with_loader;
 use ferrite_core::diagnostics::VERSION;
 use ferrite_core::formatter::format_source;
 use ferrite_core::gbnf::generate_gbnf;
+use ferrite_core::lint_with_loader;
 use ferrite_core::lsp::run_lsp;
 use ferrite_core::modules::{load_program, FsLoader};
 use ferrite_core::project::{discover_test_files, find_manifest, init_project};
@@ -27,6 +28,7 @@ fn usage() {
     eprintln!("  ferrite fmt [--check|--stdout] <file.fer>  canonical formatter");
     eprintln!("  ferrite fix [--check|--stdout|--json] <file.fer>");
     eprintln!("                                             apply deterministic auto-fixes");
+    eprintln!("  ferrite lint [--json] [file.fer]           static concurrency, loop & clone linter");
     eprintln!("  ferrite lsp                                stdio Language Server (JSON-RPC)");
     eprintln!("  ferrite repl                               interactive REPL");
     eprintln!("  ferrite gbnf [-o out.gbnf]                 print GBNF grammar for llama.cpp");
@@ -59,6 +61,7 @@ fn main() {
         "gbnf" => cmd_gbnf(rest),
         "fmt" => cmd_fmt(rest),
         "fix" => cmd_fix(rest),
+        "lint" => cmd_lint(rest),
         "check" => cmd_compile(rest, Action::Check),
         "build" => cmd_compile(rest, Action::Build),
         "run" => cmd_compile(rest, Action::Run),
@@ -101,6 +104,68 @@ fn cmd_init(args: &[String]) -> i32 {
         }
         Err(e) => {
             eprintln!("error: {}", e);
+            1
+        }
+    }
+}
+
+fn cmd_lint(args: &[String]) -> i32 {
+    let mut json_mode = false;
+    let mut file: Option<String> = None;
+    for a in args {
+        match a.as_str() {
+            "--json" => json_mode = true,
+            _ if !a.starts_with('-') && file.is_none() => file = Some(a.clone()),
+            _ => {
+                eprintln!("error: unexpected argument {:?}", a);
+                return 2;
+            }
+        }
+    }
+    let path = match file {
+        Some(p) => p,
+        None => {
+            let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            if let Some(m) = find_manifest(&cwd) {
+                m.root.join(&m.entry).to_string_lossy().into_owned()
+            } else {
+                eprintln!("error: lint needs a .fer file (or a ferrite.toml)");
+                return 2;
+            }
+        }
+    };
+    let src = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: cannot read {}: {}", path, e);
+            return 3;
+        }
+    };
+    let loader = FsLoader;
+    match lint_with_loader(&src, &path, &loader) {
+        Ok(warnings) => {
+            if json_mode {
+                let items: Vec<String> = warnings
+                    .iter()
+                    .map(|w| w.to_json(&path, Some(&src)))
+                    .collect();
+                println!("[{}]", items.join(", "));
+            } else if warnings.is_empty() {
+                println!("ok: {} has no lint warnings", path);
+            } else {
+                for w in &warnings {
+                    eprintln!("{}\n", w.render(&path, &src));
+                }
+                eprintln!("{} warning(s) found", warnings.len());
+            }
+            if warnings.is_empty() { 0 } else { 1 }
+        }
+        Err(err) => {
+            if json_mode {
+                eprintln!("{}", err.to_json(&path, Some(&src)));
+            } else {
+                eprintln!("{}", err.render(&path, &src));
+            }
             1
         }
     }

@@ -11,6 +11,7 @@ use crate::compile_with_loader;
 use crate::diagnostics::{json_str, VERSION};
 use crate::formatter::format_source;
 use crate::gbnf::generate_gbnf;
+use crate::lint_with_loader;
 use crate::modules::MemoryLoader;
 
 thread_local! {
@@ -120,6 +121,25 @@ pub extern "C" fn wasm_autofix(ptr: *const u8, len: usize) -> usize {
         if outcome.remaining_error.is_none() { "true" } else { "false" },
         err_part
     );
+    store_result(out)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_lint(ptr: *const u8, len: usize) -> usize {
+    let src = read_str(ptr, len);
+    let loader = MemoryLoader {
+        files: HashMap::new(),
+    };
+    let out = match lint_with_loader(&src, "playground.fer", &loader) {
+        Ok(warns) => {
+            let items: Vec<String> = warns
+                .iter()
+                .map(|w| w.to_json("playground.fer", Some(&src)))
+                .collect();
+            format!("[{}]", items.join(", "))
+        }
+        Err(_) => "[]".into(),
+    };
     store_result(out)
 }
 

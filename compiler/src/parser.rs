@@ -337,6 +337,9 @@ impl Parser {
                     "Str" => Type::Str,
                     "Task" => Type::Task,
                     "Json" => Type::Json,
+                    "TcpListener" => Type::TcpListener,
+                    "TcpStream" => Type::TcpStream,
+                    "HttpRes" => Type::HttpRes,
                     _ => Type::User(t.val),
                 })
             }
