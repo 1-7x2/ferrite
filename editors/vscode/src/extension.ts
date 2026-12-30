@@ -296,7 +296,8 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("ferrite.autoFix", () => runInTerminal("fix")),
     vscode.commands.registerCommand("ferrite.runFile", () => runInTerminal("run")),
-    vscode.commands.registerCommand("ferrite.testFile", () => runInTerminal("test"))
+    vscode.commands.registerCommand("ferrite.testFile", () => runInTerminal("test")),
+    vscode.commands.registerCommand("ferrite.lintFile", () => runInTerminal("lint"))
   );
 }
 

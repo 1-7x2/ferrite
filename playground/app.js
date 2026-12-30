@@ -64,6 +64,46 @@ fn main() {
 `,
   },
   {
+    name: "HTTP + JSON Server & Client (Zero Crates)",
+    testMode: false,
+    code: `# Zero-crate HTTP/1.1 + JSON server & client in one file!
+# Real OS threads (spawn) + TcpListener + http_get + resp.json().
+fn serve_once(listener: TcpListener) -> Bool throws {
+    let conn = try listener.accept()
+    while true {
+        let line = try conn.read_line()
+        match line {
+            Maybe.Some(h) => {
+                if h.is_empty() { break }
+            },
+            Maybe.None => { break },
+        }
+    }
+    let body = "{\\"status\\":\\"ok\\",\\"value\\":123}"
+    let resp = "HTTP/1.1 200 OK\\r\\nContent-Length: " + body.len().to_str() + "\\r\\n\\r\\n" + body
+    try conn.write_str(resp)
+    conn.close()
+    return true
+}
+
+fn main() throws {
+    let listener = try tcp_listen("127.0.0.1:0")
+    let addr = listener.local_addr()
+    let srv = spawn {
+        let ok = catch serve_once(listener) { e => false }
+        if not ok { eprint("server failed") }
+    }
+    let resp = try http_get("http://" + addr + "/")
+    let data = try resp.json()
+    let status = data.get("status").unwrap_or(Json.Null).as_str().unwrap_or("?")
+    let value = data.get("value").unwrap_or(Json.Null).as_int().unwrap_or(0)
+    srv.join()
+    print("status = " + status)
+    print("value = " + value.to_str())
+}
+`,
+  },
+  {
     name: "Parallel Workers (Channel + spawn + Task)",
     testMode: false,
     code: `# Structured concurrency without async, lifetimes, or Arc<Mutex>!
@@ -252,6 +292,12 @@ class FerriteWasm {
     this.exports.wasm_gbnf();
     return this._readResult();
   }
+
+  lint(src) {
+    if (!this.exports.wasm_lint) return [];
+    const raw = this._withInput(src, (ptr, len) => this.exports.wasm_lint(ptr, len));
+    return JSON.parse(raw);
+  }
 }
 
 async function loadFerriteWasm() {
@@ -326,13 +372,16 @@ async function loadFerriteWasm() {
     }
 
     if (lastResult.ok) {
-      statusPill.textContent = "Checks Clean (0 errors)";
+      const warns = ferrite.lint(editor.value);
+      statusPill.textContent = warns.length
+        ? `Clean (${warns.length} lint warning${warns.length > 1 ? "s" : ""})`
+        : "Checks Clean (0 errors)";
       statusPill.className = "pill pill-ok";
       diagCard.classList.add("hidden");
       if (activeTab === "rust") {
         outputCode.textContent = lastResult.rust;
       } else {
-        outputCode.textContent = JSON.stringify({ status: "ok", errors: 0 }, null, 2);
+        outputCode.textContent = JSON.stringify({ status: "ok", errors: 0, warnings: warns }, null, 2);
       }
     } else {
       const err = lastResult.error;
