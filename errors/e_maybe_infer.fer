@@ -1,0 +1,4 @@
+fn main() {
+    let x = Maybe.None
+    print(x.is_none())
+}

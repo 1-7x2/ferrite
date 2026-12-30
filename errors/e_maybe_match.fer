@@ -1,0 +1,7 @@
+fn main() {
+    let x = Maybe.Some(1)
+    let n = match x {
+        Maybe.Some(v) => v,
+    }
+    print(n)
+}

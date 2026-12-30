@@ -1,0 +1,25 @@
+fn main() {
+    let mut ages = Map<Str, Int>()
+    ages.insert("ann", 30)
+    ages.insert("bob", 25)
+    ages.insert("ann", 31)
+    print(ages.len())
+    print(ages.contains_key("bob").to_str())
+    let removed = ages.remove("bob")
+    print(match removed {
+        Maybe.Some(v) => v.to_str(),
+        Maybe.None => "none",
+    })
+    print(ages.contains_key("bob").to_str())
+    let got = ages.get("ann").unwrap_or(0)
+    print(got)
+    print(ages.get("zed") == Maybe.None)
+    print(Maybe.None == ages.get("zed"))
+    for k in ages.keys() {
+        print(k)
+    }
+    let vals = ages.values()
+    print(vals.len())
+    ages.clear()
+    print(ages.is_empty().to_str())
+}

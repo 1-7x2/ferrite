@@ -1,0 +1,11 @@
+fn take(s: Str) -> Bool {
+    return s.len() > 0
+}
+
+fn main() {
+    let s = "hi"
+    while take(s) {
+        break
+    }
+    print("done")
+}

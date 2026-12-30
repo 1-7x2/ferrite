@@ -1,0 +1,5 @@
+fn main() {
+    let mut m = Map<Float, Int>()
+    m.insert(1.5, 2)
+    print(m.len())
+}

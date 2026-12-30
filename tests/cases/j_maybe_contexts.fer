@@ -1,0 +1,29 @@
+struct Boxed {
+    value: Maybe<Int>,
+}
+
+fn pair(a: Maybe<Int>, b: Maybe<Int>) -> Int {
+    return a.unwrap_or(0) + b.unwrap_or(0)
+}
+
+fn pick(flag: Bool) -> Maybe<Int> {
+    if flag {
+        return Maybe.Some(7)
+    }
+    return Maybe.None
+}
+
+fn main() {
+    let b = Boxed { value: Maybe.None }
+    print(b.value.is_none().to_str())
+    let list = [Maybe.Some(1), Maybe.None]
+    print(list.len())
+    print(pair(Maybe.None, Maybe.Some(5)))
+    print(pick(true).unwrap_or(-1))
+    print(pick(false).unwrap_or(-1))
+    let maybe = match pick(true) {
+        Maybe.Some(v) => Maybe.Some(v + 1),
+        Maybe.None => Maybe.None,
+    }
+    print(maybe.unwrap_or(0))
+}

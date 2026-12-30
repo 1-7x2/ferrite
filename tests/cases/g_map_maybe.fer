@@ -1,0 +1,20 @@
+fn find(xs: List<Int>, target: Int) -> Maybe<Int> {
+    for x in xs.clone() {
+        if x == target {
+            return Maybe.Some(x)
+        }
+    }
+    return Maybe.None
+}
+
+fn main() {
+    let xs = [4, 8, 15, 16, 23, 42]
+    let found = find(xs.clone(), 15)
+    print(match found {
+        Maybe.Some(v) => "found " + v.to_str(),
+        Maybe.None => "missing",
+    })
+    let missing = find(xs, 99)
+    print(missing.is_none().to_str())
+    print(missing.unwrap_or(0).to_str())
+}

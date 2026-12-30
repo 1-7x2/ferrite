@@ -1,0 +1,17 @@
+fn main() {
+    let mut nums = [3, 1, 2]
+    nums.sort()
+    nums.reverse()
+    print(nums.first().unwrap_or(0).to_str() + "," + nums.last().unwrap_or(0).to_str())
+    let empty = List<Int>()
+    print(empty.first().is_none().to_str())
+    let chars = "abc".chars()
+    print(chars.join("-"))
+    let mut words = ["pear", "apple", "fig"]
+    words.sort()
+    print(words.join(" "))
+    print(words.first().unwrap_or("none"))
+    let mut floats = [2.5, 0.5, 1.5]
+    floats.sort()
+    print(floats.last().unwrap_or(0.0).to_str())
+}
