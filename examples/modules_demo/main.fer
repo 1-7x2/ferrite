@@ -1,0 +1,10 @@
+# Multi-file modules: import brings math.fer's structs and functions into scope.
+import "math.fer"
+
+fn main() {
+    let a = Vec2 { x: 3, y: 4 }
+    let b = Vec2 { x: 1, y: 2 }
+    let sum_v = vec_add(a.clone(), b.clone())
+    print("sum = (" + sum_v.x.to_str() + ", " + sum_v.y.to_str() + ")")
+    print("dot = " + dot(a, b).to_str())
+}

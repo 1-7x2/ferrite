@@ -1,0 +1,36 @@
+# Set<T>, UTF-8 safe Str.slice, List.get/slice, Maybe.or_throw, and struct equality.
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn first_word_prefix(s: Str, n: Int) -> Str throws {
+    let trimmed = s.trim()
+    let words = trimmed.split(" ")
+    let first = try words.first().or_throw("no words")
+    let end = n.min(first.len())
+    return try first.slice(0, end)
+}
+
+fn main() throws {
+    let mut tags = Set<Str>()
+    for w in ["rust", "ferrite", "llm", "rust", "ferrite"] {
+        tags.insert(w)
+    }
+    print("unique tags: " + tags.to_list().join(", "))
+    print("count = " + tags.len().to_str())
+    let removed = tags.remove("llm")
+    print("removed llm: " + removed.to_str())
+
+    let prefix = try first_word_prefix("  Ferrite Language  ", 4)
+    print("prefix = " + prefix)
+
+    let nums = [10, 20, 30, 40, 50]
+    let mid = try nums.slice(1, 4)
+    print("mid len = " + mid.len().to_str())
+    print("safe get(99) = " + nums.get(99).unwrap_or(-1).to_str())
+
+    let p1 = Point { x: 3, y: 4 }
+    let p2 = Point { x: 3, y: 4 }
+    print("points equal: " + (p1 == p2).to_str())
+}

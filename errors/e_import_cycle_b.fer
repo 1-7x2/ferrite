@@ -1,0 +1,5 @@
+import "e_import_cycle_a.fer"
+
+fn helper() -> Int {
+    return 1
+}

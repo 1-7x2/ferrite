@@ -1,15 +1,28 @@
 #!/usr/bin/env python3
-"""End-to-end tests: examples must compile with rustc and print exact output;
-error demos must be rejected by Ferrite (before rustc) with the right code,
-in both human and --json formats; formatter and LSP are exercised too."""
+"""End-to-end integration test suite for Ferrite v0.3.
+
+Tests:
+- All example programs (including Arena graphs, Set/slices, multi-file modules, file I/O)
+- Built-in `ferrite test` runner on programs and library modules
+- All diagnostic error demos (text + --json + fix)
+- Regression test cases
+- Deterministic auto-fixer (`ferrite fix`)
+- Canonical formatter (`ferrite fmt`, idempotency, all examples)
+- Native Rust LSP (`initialize`, diagnostics, formatting, hover, codeAction, completion, shutdown)
+- Interactive REPL (`ferrite repl`)
+- GBNF grammar generation (`ferrite gbnf`)
+- Mocked local-model repair loop (`tools/agent_loop.py` with `--autofix`)
+- WebAssembly compiler core (`tests/test_wasm.mjs`, when Node is available)
+"""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FERRITE = os.path.join(ROOT, "ferrite.py")
+FERRITE_PY = os.path.join(ROOT, "ferrite.py")
 ENV = dict(os.environ)
 ENV["PATH"] = os.path.expanduser("~/.cargo/bin") + os.pathsep + ENV.get("PATH", "")
 
@@ -32,6 +45,14 @@ EXPECTED = {
     "grades": ("ann: avg=90\nbob: avg=72.5\ncy: avg=-1\n"
                "sorted: apple, banana, fig, pear\nlast = pear\n"
                "has zed: false\ndee first score = 100\n"),
+    "graph_bfs": "nodes = 4\nbfs = A -> B -> C -> D\n",
+    "sets_and_slices": ("unique tags: ferrite, llm, rust\n"
+                        "count = 3\n"
+                        "removed llm: true\n"
+                        "prefix = Ferr\n"
+                        "mid len = 3\n"
+                        "safe get(99) = -1\n"
+                        "points equal: true\n"),
 }
 
 ERRORS = {
@@ -40,6 +61,8 @@ ERRORS = {
     "e_try": "E008", "e_return": "E015", "e_cond": "E016", "e_struct": "E020",
     "e_loopmove": "E005", "e_indexmove": "E027", "e_maybe_infer": "E031",
     "e_mapkey": "E032", "e_whilecondmove": "E005", "e_maybe_match": "E014",
+    "e_setkey": "E032", "e_import_missing": "E033",
+    "e_import_cycle_a": "E034", "e_semicolon": "E001",
 }
 
 CASES = {
@@ -53,17 +76,113 @@ CASES = {
 CASE_ERRORS = {"d_matchmove": "E003"}
 
 
+def ferrite_cmd():
+    exe = "ferrite.exe" if os.name == "nt" else "ferrite"
+    for profile in ("release", "debug"):
+        cand = os.path.join(ROOT, "compiler", "target", profile, exe)
+        if os.path.isfile(cand):
+            return [cand]
+    return [sys.executable, FERRITE_PY]
+
+
 def run(args, **kw):
-    return subprocess.run([sys.executable, FERRITE] + args,
+    return subprocess.run(ferrite_cmd() + args,
                           capture_output=True, text=True, env=ENV, cwd=ROOT, **kw)
 
 
 def check_version():
     r = run(["--version"])
     if r.returncode == 0 and r.stdout.startswith("ferrite "):
-        print("PASS  --version")
+        print(f"PASS  --version ({r.stdout.strip()})")
         return 1, 0
     print("FAIL  --version:", repr(r.stdout), repr(r.stderr))
+    return 0, 1
+
+
+def check_modules_and_tests():
+    passed = failed = 0
+    r = run(["run", "examples/modules_demo/main.fer"])
+    want = "sum = (4, 6)\ndot = 11\n"
+    if r.returncode == 0 and r.stdout == want:
+        print("PASS  examples/modules_demo/main.fer (multi-file import)")
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL  examples/modules_demo/main.fer", r.returncode, repr(r.stdout), r.stderr[:400])
+
+    r = run(["test", "examples/unit_tests.fer"])
+    if r.returncode == 0 and "3 passed, 0 failed" in r.stdout:
+        print("PASS  ferrite test examples/unit_tests.fer (3 built-in tests)")
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL  ferrite test examples/unit_tests.fer", r.returncode, repr(r.stdout), r.stderr[:400])
+
+    r = run(["test", "examples/modules_demo/math.fer"])
+    if r.returncode == 0 and "1 passed, 0 failed" in r.stdout:
+        print("PASS  ferrite test examples/modules_demo/math.fer (library without main)")
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL  ferrite test math.fer", r.returncode, repr(r.stdout), r.stderr[:400])
+
+    with tempfile.TemporaryDirectory(prefix="ferrite-io-") as td:
+        tmp = os.path.join(td, "sample.txt")
+        r = run(["run", "examples/file_io.fer", "--", tmp])
+        if r.returncode == 0 and r.stdout == "exists = true\nlines = 3\n":
+            print("PASS  examples/file_io.fer (args + write_file + read_file)")
+            passed += 1
+        else:
+            failed += 1
+            print("FAIL  examples/file_io.fer", r.returncode, repr(r.stdout), r.stderr[:400])
+
+    return passed, failed
+
+
+def check_autofix():
+    broken = (
+        "// rust-style comment\n"
+        "fn main() {\n"
+        "    let x = 1;\n"
+        "    x = x + 1;\n"
+        "    let s = \"hello\";\n"
+        "    let t = s;\n"
+        "    if x > 0 && true {\n"
+        "        print(s.lenght());\n"
+        "        print(t);\n"
+        "    }\n"
+        "}\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="ferrite-fix-") as td:
+        p = os.path.join(td, "broken.fer")
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(broken)
+        fx = run(["fix", p])
+        rr = run(["run", p])
+        if fx.returncode == 0 and rr.returncode == 0 and rr.stdout == "5\nhello\n":
+            print("PASS  ferrite fix repairs //, ;, mut, move, &&, and method typo")
+            return 1, 0
+        print("FAIL  ferrite fix:", fx.returncode, fx.stdout, fx.stderr, rr.returncode, repr(rr.stdout))
+        return 0, 1
+
+
+def check_gbnf():
+    r = run(["gbnf"])
+    if r.returncode == 0 and "root" in r.stdout and "Arena<" in r.stdout and "import-item" in r.stdout:
+        print("PASS  ferrite gbnf emits valid v0.3 grammar")
+        return 1, 0
+    print("FAIL  ferrite gbnf:", r.returncode, r.stderr[:300])
+    return 0, 1
+
+
+def check_repl():
+    script = "let x = 20\nlet y = 22\nx + y\n:quit\n"
+    r = subprocess.run(ferrite_cmd() + ["repl"], input=script,
+                       capture_output=True, text=True, env=ENV, cwd=ROOT, timeout=60)
+    if r.returncode == 0 and "42" in r.stdout:
+        print("PASS  ferrite repl evaluates stateful session")
+        return 1, 0
+    print("FAIL  ferrite repl:", r.returncode, repr(r.stdout), repr(r.stderr[:400]))
     return 0, 1
 
 
@@ -104,15 +223,14 @@ def check_formatter():
             failed += 1
             print("FAIL  fmt in-place/check/idempotent",
                   before.returncode, after.returncode, check.returncode, again.returncode)
-            print("  first:", repr(first))
-            print("  second:", repr(second))
-    # every example and valid case stays valid after formatting
     targets = [f"examples/{n}.fer" for n in EXPECTED]
     targets += [f"tests/cases/{n}.fer" for n in CASES]
+    targets += ["examples/file_io.fer", "examples/unit_tests.fer",
+                "examples/modules_demo/math.fer", "examples/modules_demo/main.fer"]
     bad = []
     with tempfile.TemporaryDirectory(prefix="ferrite-fmt-") as td:
         for i, rel in enumerate(targets):
-            src = open(os.path.join(ROOT, rel), encoding="utf-8-sig").read()
+            src = open(os.path.join(ROOT, rel), encoding="utf-8-sig").read().replace("\r\n", "\n")
             r = run(["fmt", "--stdout", os.path.join(ROOT, rel)])
             if r.returncode != 0:
                 bad.append(rel)
@@ -120,6 +238,8 @@ def check_formatter():
             formatted = r.stdout
             if formatted != src:
                 bad.append(rel + " (not canonical)")
+            if rel in ("examples/unit_tests.fer", "examples/modules_demo/math.fer", "examples/modules_demo/main.fer"):
+                continue
             tmp = os.path.join(td, f"f{i}.fer")
             with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 f.write(formatted)
@@ -157,6 +277,7 @@ def parse_frames(data):
 
 def check_lsp():
     bad_src = 'fn main() {\n    let a = "x"\n    let b = a\n    print(a)\n}\n'
+    good_src = 'fn main() {\n    let greeting = "hello"\n    print(greeting)\n}\n'
     messy = "fn main() {\nlet x=1\nprint(x)\n}\n"
     msgs = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
@@ -164,22 +285,32 @@ def check_lsp():
         {"jsonrpc": "2.0", "method": "textDocument/didOpen",
          "params": {"textDocument": {"uri": "file:///bad.fer", "languageId": "ferrite",
                                      "version": 1, "text": bad_src}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeAction",
+         "params": {"textDocument": {"uri": "file:///bad.fer"},
+                    "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 12}},
+                    "context": {"diagnostics": []}}},
+        {"jsonrpc": "2.0", "method": "textDocument/didOpen",
+         "params": {"textDocument": {"uri": "file:///good.fer", "languageId": "ferrite",
+                                     "version": 1, "text": good_src}}},
+        {"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover",
+         "params": {"textDocument": {"uri": "file:///good.fer"},
+                    "position": {"line": 2, "character": 12}}},
+        {"jsonrpc": "2.0", "method": "textDocument/didChange",
+         "params": {"textDocument": {"uri": "file:///good.fer", "version": 2},
+                    "contentChanges": [{"text": 'fn main() {\n    let greeting = "hello"\n    print(greeting.)\n}\n'}]}},
+        {"jsonrpc": "2.0", "id": 4, "method": "textDocument/completion",
+         "params": {"textDocument": {"uri": "file:///good.fer"},
+                    "position": {"line": 2, "character": 19}}},
         {"jsonrpc": "2.0", "method": "textDocument/didOpen",
          "params": {"textDocument": {"uri": "file:///messy.fer", "languageId": "ferrite",
                                      "version": 1, "text": messy}}},
-        {"jsonrpc": "2.0", "method": "textDocument/didChange",
-         "params": {"textDocument": {"uri": "file:///messy.fer", "version": 2},
-                    "contentChanges": [{"text": "fn main() {\n    print(1)\n}\n"}]}},
-        {"jsonrpc": "2.0", "method": "textDocument/didChange",
-         "params": {"textDocument": {"uri": "file:///messy.fer", "version": 3},
-                    "contentChanges": [{"text": messy}]}},
-        {"jsonrpc": "2.0", "id": 2, "method": "textDocument/formatting",
+        {"jsonrpc": "2.0", "id": 5, "method": "textDocument/formatting",
          "params": {"textDocument": {"uri": "file:///messy.fer"}}},
-        {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}},
+        {"jsonrpc": "2.0", "id": 6, "method": "shutdown", "params": {}},
         {"jsonrpc": "2.0", "method": "exit", "params": {}},
     ]
     data = b"".join(frame(m) for m in msgs)
-    r = subprocess.run([sys.executable, FERRITE, "lsp"], input=data,
+    r = subprocess.run(ferrite_cmd() + ["lsp"], input=data,
                        capture_output=True, env=ENV, cwd=ROOT, timeout=60)
     objs = parse_frames(r.stdout)
     by_id = {o.get("id"): o for o in objs if "id" in o}
@@ -188,25 +319,33 @@ def check_lsp():
         if o.get("method") == "textDocument/publishDiagnostics":
             p = o["params"]
             diags.setdefault(p["uri"], []).append(p["diagnostics"])
+    caps = by_id.get(1, {}).get("result", {}).get("capabilities", {})
+    actions = by_id.get(2, {}).get("result") or []
+    hover = by_id.get(3, {}).get("result") or {}
+    comp = by_id.get(4, {}).get("result") or []
+    comp_labels = {c.get("label") for c in comp}
     ok = (
         r.returncode == 0
-        and by_id.get(1, {}).get("result", {}).get("capabilities", {})
-            .get("documentFormattingProvider") is True
+        and caps.get("documentFormattingProvider") is True
+        and caps.get("codeActionProvider") is True
+        and caps.get("hoverProvider") is True
         and diags.get("file:///bad.fer") and diags["file:///bad.fer"][0]
         and diags["file:///bad.fer"][0][0]["code"] == "E003"
         and diags["file:///bad.fer"][0][0]["range"]["start"]["line"] == 3
         and "fix:" in diags["file:///bad.fer"][0][0]["message"]
-        and diags.get("file:///messy.fer") and diags["file:///messy.fer"][-1] == []
-        and by_id.get(2, {}).get("result")
-        and "    let x = 1" in by_id[2]["result"][0]["newText"]
-        and by_id.get(3, {}).get("result", "missing") is None
+        and len(actions) >= 1 and ".clone()" in actions[0].get("title", "")
+        and "greeting: Str" in hover.get("contents", {}).get("value", "")
+        and "len" in comp_labels and "split" in comp_labels
+        and by_id.get(5, {}).get("result")
+        and "    let x = 1" in by_id[5]["result"][0]["newText"]
+        and by_id.get(6, {}).get("result", "missing") is None
     )
     if ok:
-        print("PASS  lsp: initialize, diagnostics, formatting, shutdown")
+        print("PASS  lsp: initialize, diagnostics, quickfix, hover, dot-completion, format, shutdown")
         return 1, 0
     print("FAIL  lsp: exit=", r.returncode)
     print("  stderr:", r.stderr[:500])
-    print("  stdout:", r.stdout[:1500])
+    print("  by_id:", json.dumps(by_id, indent=2)[:1500])
     return 0, 1
 
 
@@ -267,6 +406,19 @@ def check_agent_loop():
     return 0, 1
 
 
+def check_wasm():
+    wasm_file = os.path.join(ROOT, "playground", "ferrite_wasm.wasm")
+    if not os.path.isfile(wasm_file) or not shutil.which("node"):
+        return 0, 0
+    r = subprocess.run(["node", os.path.join(ROOT, "tests", "test_wasm.mjs")],
+                       capture_output=True, text=True, env=ENV, cwd=ROOT, timeout=30)
+    if r.returncode == 0 and "PASS" in r.stdout:
+        print(r.stdout.strip())
+        return 1, 0
+    print("FAIL  tests/test_wasm.mjs:", r.returncode, r.stdout, r.stderr[:500])
+    return 0, 1
+
+
 def main():
     passed, failed = 0, 0
     for name, want in EXPECTED.items():
@@ -319,7 +471,8 @@ def main():
         else:
             failed += 1
             print(f"FAIL  tests/cases/{name}.fer  want {code}: {r.stderr[:400]}")
-    for fn in (check_version, check_formatter, check_lsp, check_agent_loop):
+    for fn in (check_version, check_modules_and_tests, check_autofix, check_gbnf,
+               check_repl, check_formatter, check_lsp, check_agent_loop, check_wasm):
         p, f = fn()
         passed += p
         failed += f

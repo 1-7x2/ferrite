@@ -1,0 +1,31 @@
+# Built-in unit tests: run with `ferrite test examples/unit_tests.fer`.
+fn clamp(x: Int, lo: Int, hi: Int) -> Int {
+    return x.max(lo).min(hi)
+}
+
+fn parse_csv_sum(csv: Str) -> Int throws {
+    let mut total = 0
+    for part in csv.split(",") {
+        let clean = part.trim()
+        if not clean.is_empty() {
+            total = total + try clean.parse_int()
+        }
+    }
+    return total
+}
+
+test "clamp bounds" {
+    try assert(clamp(-5, 0, 10) == 0, "below min")
+    try assert(clamp(7, 0, 10) == 7, "in range")
+    try assert(clamp(42, 0, 10) == 10, "above max")
+}
+
+test "parse_csv_sum valid" {
+    let total = try parse_csv_sum("10, 20, 30")
+    try assert(total == 60, "sum should be 60")
+}
+
+test "parse_csv_sum rejects bad int" {
+    let res = catch parse_csv_sum("1, oops, 3") { e => -1 }
+    try assert(res == -1, "bad int should trigger catch")
+}

@@ -1,0 +1,59 @@
+# Graph BFS with Arena<T>, Copy Handle<T>, and Set<Handle<T>>.
+# No lifetimes, no Rc<RefCell<...>>, no borrow-checker fights.
+struct Node {
+    label: Str,
+    neighbors: List<Handle<Node>>,
+}
+
+fn add_edge(mut graph: Arena<Node>, from: Handle<Node>, to: Handle<Node>) -> Arena<Node> {
+    let maybe_node = graph.get(from)
+    match maybe_node {
+        Maybe.Some(node) => {
+            let mut next = node.neighbors.clone()
+            next.push(to)
+            graph.set(from, Node { label: node.label, neighbors: next })
+        },
+        Maybe.None => {},
+    }
+    return graph
+}
+
+fn main() {
+    let mut graph = Arena<Node>()
+    let a = graph.add(Node { label: "A", neighbors: List<Handle<Node>>() })
+    let b = graph.add(Node { label: "B", neighbors: List<Handle<Node>>() })
+    let c = graph.add(Node { label: "C", neighbors: List<Handle<Node>>() })
+    let d = graph.add(Node { label: "D", neighbors: List<Handle<Node>>() })
+
+    graph = add_edge(graph, a, b)
+    graph = add_edge(graph, a, c)
+    graph = add_edge(graph, b, d)
+    graph = add_edge(graph, c, d)
+
+    let mut visited = Set<Handle<Node>>()
+    let mut queue = [a]
+    let mut head = 0
+    let mut order = List<Str>()
+    visited.insert(a)
+
+    while head < queue.len() {
+        let cur = queue[head]
+        head = head + 1
+        let node = graph.get(cur)
+        match node {
+            Maybe.Some(n) => {
+                order.push(n.label.clone())
+                for nb in n.neighbors {
+                    if not visited.contains(nb) {
+                        visited.insert(nb)
+                        queue.push(nb)
+                    }
+                }
+            },
+            Maybe.None => {},
+        }
+    }
+
+    print("nodes = " + graph.len().to_str())
+    print("bfs = " + order.join(" -> "))
+}

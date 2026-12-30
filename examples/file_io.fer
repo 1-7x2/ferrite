@@ -1,0 +1,16 @@
+# Safe file I/O and CLI arguments: read/write UTF-8 files with explicit throws.
+fn main() throws {
+    let cli_args = args()
+    if cli_args.len() >= 1 {
+        let path = cli_args[0].clone()
+        let content = "ferrite\nsafe\nfast\n"
+        try write_file(path.clone(), content)
+        let exists = file_exists(path.clone())
+        let loaded = try read_file(path)
+        let count = loaded.lines().len()
+        print("exists = " + exists.to_str())
+        print("lines = " + count.to_str())
+    } else {
+        print("usage: file_io <temp_path>")
+    }
+}

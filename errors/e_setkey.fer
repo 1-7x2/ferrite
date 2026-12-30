@@ -1,0 +1,5 @@
+fn main() {
+    let mut s = Set<Float>()
+    s.insert(1.5)
+    print(s.len())
+}

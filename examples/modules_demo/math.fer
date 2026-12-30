@@ -1,0 +1,21 @@
+# Reusable helper module imported by main.fer (no fn main here).
+struct Vec2 {
+    x: Int,
+    y: Int,
+}
+
+fn vec_add(a: Vec2, b: Vec2) -> Vec2 {
+    return Vec2 { x: a.x + b.x, y: a.y + b.y }
+}
+
+fn dot(a: Vec2, b: Vec2) -> Int {
+    return a.x * b.x + a.y * b.y
+}
+
+test "vec_add and dot" {
+    let a = Vec2 { x: 2, y: 3 }
+    let b = Vec2 { x: 4, y: 5 }
+    let c = vec_add(a.clone(), b.clone())
+    try assert(c == Vec2 { x: 6, y: 8 }, "vec_add mismatch")
+    try assert(dot(a, b) == 23, "dot mismatch")
+}
