@@ -12,6 +12,9 @@ pub enum Type {
     Set(Box<Type>),
     Arena(Box<Type>),
     Handle(Box<Type>),
+    Channel(Box<Type>),
+    Task,
+    Json,
     User(String),
 }
 
@@ -40,6 +43,10 @@ impl Type {
         Type::Handle(Box::new(t))
     }
 
+    pub fn channel(t: Type) -> Type {
+        Type::Channel(Box::new(t))
+    }
+
     pub fn tstr(&self) -> String {
         match self {
             Type::Int => "Int".into(),
@@ -54,6 +61,9 @@ impl Type {
             Type::Set(t) => format!("Set<{}>", t.tstr()),
             Type::Arena(t) => format!("Arena<{}>", t.tstr()),
             Type::Handle(t) => format!("Handle<{}>", t.tstr()),
+            Type::Channel(t) => format!("Channel<{}>", t.tstr()),
+            Type::Task => "Task".into(),
+            Type::Json => "Json".into(),
             Type::User(name) => name.clone(),
         }
     }
@@ -72,6 +82,9 @@ impl Type {
             Type::Set(t) => format!("std::collections::BTreeSet<{}>", t.rtype()),
             Type::Arena(t) => format!("__FerriteArena<{}>", t.rtype()),
             Type::Handle(t) => format!("__FerriteHandle<{}>", t.rtype()),
+            Type::Channel(t) => format!("__FerriteChannel<{}>", t.rtype()),
+            Type::Task => "__FerriteTask".into(),
+            Type::Json => "__FerriteJson".into(),
             Type::User(name) => name.clone(),
         }
     }
@@ -94,6 +107,7 @@ impl Type {
             | Type::Bool
             | Type::Str
             | Type::Handle(_)
+            | Type::Json
             | Type::User(_) => true,
             Type::List(t) | Type::Maybe(t) | Type::Set(t) | Type::Arena(t) => {
                 matches!(**t, Type::Unknown) || t.comparable()
@@ -102,16 +116,19 @@ impl Type {
                 (matches!(**k, Type::Unknown) || k.comparable())
                     && (matches!(**v, Type::Unknown) || v.comparable())
             }
-            Type::Unit | Type::Unknown => false,
+            Type::Channel(_) | Type::Task | Type::Unit | Type::Unknown => false,
         }
     }
 
     pub fn has_unknown(&self) -> bool {
         match self {
             Type::Unknown => true,
-            Type::List(t) | Type::Maybe(t) | Type::Set(t) | Type::Arena(t) | Type::Handle(t) => {
-                t.has_unknown()
-            }
+            Type::List(t)
+            | Type::Maybe(t)
+            | Type::Set(t)
+            | Type::Arena(t)
+            | Type::Handle(t)
+            | Type::Channel(t) => t.has_unknown(),
             Type::Map(k, v) => k.has_unknown() || v.has_unknown(),
             _ => false,
         }
@@ -157,12 +174,17 @@ pub const RESERVED_BUILTINS: &[&str] = &[
     "file_exists",
     "env_get",
     "assert",
+    "json_parse",
+    "json_stringify",
     "List",
     "Map",
     "Maybe",
     "Set",
     "Arena",
     "Handle",
+    "Channel",
+    "Task",
+    "Json",
     "Int",
     "Float",
     "Bool",

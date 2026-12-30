@@ -3,7 +3,7 @@ use crate::diagnostics::{AutoFix, FerriteError};
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "return", "if", "else", "while", "for", "in", "break", "continue",
     "struct", "enum", "match", "throws", "throw", "try", "catch", "and", "or", "not", "true",
-    "false", "import", "test",
+    "false", "import", "test", "spawn",
 ];
 
 pub const SYMBOLS: &[&str] = &[

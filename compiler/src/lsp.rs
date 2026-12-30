@@ -218,6 +218,23 @@ fn completions_at(text: &str, meta: &CheckMetadata, line0: usize, col0: usize) -
             .chars()
             .rev()
             .collect();
+        if ident == "Json" {
+            for (label, detail) in [
+                ("Null", "Json.Null"),
+                ("Bool", "Json.Bool(b: Bool)"),
+                ("Num", "Json.Num(n: Float)"),
+                ("Str", "Json.Str(s: Str)"),
+                ("Arr", "Json.Arr(xs: List<Json>)"),
+                ("Obj", "Json.Obj(m: Map<Str, Json>)"),
+            ] {
+                items.push(obj(vec![
+                    ("label", Json::Str(label.into())),
+                    ("kind", Json::Num(20.0)),
+                    ("detail", Json::Str(detail.into())),
+                ]));
+            }
+            return Json::Arr(items);
+        }
         if ident == "Maybe" {
             for (label, detail) in [("Some", "Maybe.Some(value)"), ("None", "Maybe.None")] {
                 items.push(obj(vec![
@@ -308,6 +325,8 @@ fn completions_at(text: &str, meta: &CheckMetadata, line0: usize, col0: usize) -
         ("file_exists", "file_exists(path: Str) -> Bool"),
         ("env_get", "env_get(name: Str) -> Maybe<Str>"),
         ("assert", "assert(cond: Bool, msg: Str) throws"),
+        ("json_parse", "json_parse(src: Str) -> Json throws"),
+        ("json_stringify", "json_stringify(val: Json) -> Str"),
     ] {
         items.push(obj(vec![
             ("label", Json::Str(bname.into())),

@@ -5,7 +5,7 @@ use crate::types::Type;
 
 const EXPR_START: &[&str] = &[
     "int", "float", "str", "true", "false", "ident", "(", "[", "not", "-", "try", "catch",
-    "match",
+    "match", "spawn",
 ];
 
 pub struct Parser {
@@ -297,7 +297,7 @@ impl Parser {
             }));
         }
         match t.val.as_str() {
-            "List" | "Maybe" | "Set" | "Arena" | "Handle" => {
+            "List" | "Maybe" | "Set" | "Arena" | "Handle" | "Channel" => {
                 self.expect("<", "`<`")?;
                 let inner = self.type_()?;
                 self.expect(">", "`>`")?;
@@ -307,6 +307,7 @@ impl Parser {
                     "Set" => Type::set(inner),
                     "Arena" => Type::arena(inner),
                     "Handle" => Type::handle(inner),
+                    "Channel" => Type::channel(inner),
                     _ => unreachable!(),
                 })
             }
@@ -322,7 +323,7 @@ impl Parser {
                 if self.at("<") {
                     return Err(self.err(
                         format!(
-                            "{} takes no type arguments; only List<T>, Map<K, V>, Set<T>, Maybe<T>, Arena<T> and Handle<T> do",
+                            "{} takes no type arguments; only List<T>, Map<K, V>, Set<T>, Maybe<T>, Arena<T>, Handle<T> and Channel<T> do",
                             t.val
                         ),
                         None,
@@ -334,6 +335,8 @@ impl Parser {
                     "Float" => Type::Float,
                     "Bool" => Type::Bool,
                     "Str" => Type::Str,
+                    "Task" => Type::Task,
+                    "Json" => Type::Json,
                     _ => Type::User(t.val),
                 })
             }
@@ -505,6 +508,7 @@ impl Parser {
                 | ExprKind::Try { .. }
                 | ExprKind::Catch { .. }
                 | ExprKind::Match { .. }
+                | ExprKind::Spawn { .. }
         ) {
             return Err(FerriteError::new(
                 "E023",
@@ -919,9 +923,17 @@ impl Parser {
                     span: Span::join(Self::span_of(&t), Self::span_of(&close)),
                 })
             }
+            "spawn" => {
+                self.i += 1;
+                let (body, end_span) = self.block()?;
+                Ok(Expr {
+                    kind: ExprKind::Spawn { body },
+                    span: Span::join(Self::span_of(&t), end_span),
+                })
+            }
             "ident" => {
                 self.i += 1;
-                if matches!(t.val.as_str(), "List" | "Maybe" | "Map" | "Set" | "Arena")
+                if matches!(t.val.as_str(), "List" | "Maybe" | "Map" | "Set" | "Arena" | "Channel")
                     && self.at("<")
                 {
                     self.i += 1;
@@ -939,6 +951,7 @@ impl Parser {
                             "Maybe" => Type::maybe(inner),
                             "Set" => Type::set(inner),
                             "Arena" => Type::arena(inner),
+                            "Channel" => Type::channel(inner),
                             _ => unreachable!(),
                         }
                     };

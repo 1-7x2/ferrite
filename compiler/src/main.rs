@@ -12,16 +12,18 @@ use ferrite_core::formatter::format_source;
 use ferrite_core::gbnf::generate_gbnf;
 use ferrite_core::lsp::run_lsp;
 use ferrite_core::modules::{load_program, FsLoader};
+use ferrite_core::project::{discover_test_files, find_manifest, init_project};
 use ferrite_core::repl::run_repl;
 
 fn usage() {
     eprintln!("ferrite {} — small-model-friendly language compiling to safe Rust", VERSION);
     eprintln!();
     eprintln!("Usage:");
-    eprintln!("  ferrite check [--json] <file.fer>          parse + check without rustc");
-    eprintln!("  ferrite build [-o out.rs] <file.fer>       emit safe Rust source");
-    eprintln!("  ferrite run <file.fer> [-- args...]        transpile, rustc -O, execute");
-    eprintln!("  ferrite test <file.fer>                    compile & run all `test` blocks");
+    eprintln!("  ferrite init [dir]                         scaffold a Ferrite project (ferrite.toml)");
+    eprintln!("  ferrite check [--json] [file.fer]          parse + check without rustc (uses ferrite.toml if omitted)");
+    eprintln!("  ferrite build [-o out.rs] [file.fer]       emit safe Rust source");
+    eprintln!("  ferrite run [file.fer] [-- args...]        transpile, rustc -O, execute");
+    eprintln!("  ferrite test [file.fer | dir]              compile & run all `test` blocks");
     eprintln!("  ferrite fmt [--check|--stdout] <file.fer>  canonical formatter");
     eprintln!("  ferrite fix [--check|--stdout|--json] <file.fer>");
     eprintln!("                                             apply deterministic auto-fixes");
@@ -51,6 +53,7 @@ fn main() {
     let rest = &args[1..];
 
     let code = match cmd {
+        "init" => cmd_init(rest),
         "lsp" => run_lsp(),
         "repl" => run_repl(),
         "gbnf" => cmd_gbnf(rest),
@@ -77,6 +80,30 @@ enum Action {
     Build,
     Run,
     Test,
+}
+
+fn cmd_init(args: &[String]) -> i32 {
+    let dir = if let Some(d) = args.first() {
+        PathBuf::from(d)
+    } else {
+        env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    };
+    let name_opt = args.first().map(|s| {
+        Path::new(s)
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| s.clone())
+    });
+    match init_project(&dir, name_opt.as_deref()) {
+        Ok(toml_path) => {
+            println!("initialized Ferrite project: {}", toml_path.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {}", e);
+            1
+        }
+    }
 }
 
 fn cmd_gbnf(args: &[String]) -> i32 {
@@ -292,9 +319,26 @@ fn cmd_compile(args: &[String], action: Action) -> i32 {
         return 2;
     }
 
-    let Some(path) = file else {
-        eprintln!("error: command needs a .fer file");
-        return 2;
+    let path = match file {
+        Some(p) => {
+            if action == Action::Test && Path::new(&p).is_dir() {
+                return run_test_dir(Path::new(&p));
+            }
+            p
+        }
+        None => {
+            let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            if action == Action::Test {
+                let root = find_manifest(&cwd).map(|m| m.root).unwrap_or(cwd);
+                return run_test_dir(&root);
+            }
+            if let Some(m) = find_manifest(&cwd) {
+                m.root.join(&m.entry).to_string_lossy().into_owned()
+            } else {
+                eprintln!("error: command needs a .fer file (or a ferrite.toml in the current project)");
+                return 2;
+            }
+        }
     };
     let src = match fs::read_to_string(&path) {
         Ok(s) => s,
@@ -405,4 +449,28 @@ fn cmd_compile(args: &[String], action: Action) -> i32 {
             1
         }
     }
+}
+
+fn run_test_dir(dir: &Path) -> i32 {
+    let files = discover_test_files(dir);
+    if files.is_empty() {
+        eprintln!("no Ferrite test files found under {}", dir.display());
+        return 1;
+    }
+    let mut files_ok = 0usize;
+    let mut files_fail = 0usize;
+    for f in &files {
+        println!("===> {}", f.display());
+        let code = cmd_compile(&[f.to_string_lossy().into_owned()], Action::Test);
+        if code == 0 {
+            files_ok += 1;
+        } else {
+            files_fail += 1;
+        }
+    }
+    println!(
+        "\nworkspace tests: {} file(s) passed, {} failed",
+        files_ok, files_fail
+    );
+    if files_fail > 0 { 1 } else { 0 }
 }

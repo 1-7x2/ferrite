@@ -217,4 +217,7 @@ pub enum ExprKind {
         err_col: usize,
         fallback: Box<Expr>,
     },
+    Spawn {
+        body: Vec<Stmt>,
+    },
 }

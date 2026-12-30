@@ -58,6 +58,9 @@ pub struct Checker {
     allow_throws: bool,
     last_call_threw: bool,
     loop_depth: usize,
+    in_spawn: bool,
+    spawn_outer_scopes: Option<usize>,
+    spawn_captures: Vec<(usize, String)>,
     cur_file: Option<String>,
     runtime: RuntimeNeeds,
     pub meta: CheckMetadata,
@@ -143,6 +146,9 @@ impl Checker {
             allow_throws: false,
             last_call_threw: false,
             loop_depth: 0,
+            in_spawn: false,
+            spawn_outer_scopes: None,
+            spawn_captures: Vec::new(),
             cur_file: None,
             runtime: RuntimeNeeds::default(),
             meta,
@@ -287,11 +293,16 @@ impl Checker {
                 "file_exists",
                 "env_get",
                 "assert",
+                "json_parse",
+                "json_stringify",
                 "Maybe",
                 "Map",
                 "Set",
                 "Arena",
                 "Handle",
+                "Channel",
+                "Task",
+                "Json",
             ]
             .iter()
             .map(|s| s.to_string()),
@@ -466,7 +477,22 @@ impl Checker {
         Ok(())
     }
 
-    fn mut_check(&self, node: &Expr, what: &str) -> Result<(), FerriteError> {
+    fn note_spawn_use(&mut self, name: &str) {
+        if let Some(outer_n) = self.spawn_outer_scopes {
+            for (si, sc) in self.scopes.iter().enumerate().rev() {
+                if let Some(b) = sc.get(name) {
+                    if si < outer_n && !b.ty.is_copy() {
+                        if !self.spawn_captures.iter().any(|(s, n)| *s == si && n == name) {
+                            self.spawn_captures.push((si, name.to_string()));
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    fn mut_check(&mut self, node: &Expr, what: &str) -> Result<(), FerriteError> {
         let Some(name) = self.root_name(node) else {
             return Err(self.attach_file(
                 FerriteError::new(
@@ -492,7 +518,9 @@ impl Checker {
             ));
         }
         self.use_check(name, node.span)?;
-        let b = self.lookup(name, node.span)?;
+        let root_str = name.to_string();
+        self.note_spawn_use(&root_str);
+        let b = self.lookup(&root_str, node.span)?;
         if !b.mut_ {
             let fix = if b.is_param {
                 format!(
@@ -534,6 +562,18 @@ impl Checker {
             Type::Arena(inner) | Type::Handle(inner) => {
                 self.runtime.arena = true;
                 self.validate_type(inner, span)
+            }
+            Type::Channel(inner) => {
+                self.runtime.concurrency = true;
+                self.validate_type(inner, span)
+            }
+            Type::Task => {
+                self.runtime.concurrency = true;
+                Ok(())
+            }
+            Type::Json => {
+                self.runtime.json = true;
+                Ok(())
             }
             Type::Set(inner) => {
                 self.validate_type(inner, span)?;
@@ -966,6 +1006,7 @@ impl Checker {
                 match &target.kind {
                     ExprKind::Ident(name) => {
                         let b = self.lookup(name, target.span)?.clone();
+                        self.note_spawn_use(name);
                         if !b.mut_ {
                             let fix = if b.is_param {
                                 format!("make the parameter mutable: `mut {}: {}`", name, b.ty.tstr())
@@ -1146,7 +1187,16 @@ impl Checker {
                 self.restore(&snap);
                 Ok(format!("{}for {} in {} {{\n{}\n{}}}", pad, var, iter_code, body_code, pad))
             }
-            StmtKind::Return(opt_e) => match opt_e {
+            StmtKind::Return(opt_e) => {
+                if self.in_spawn {
+                    return Err(self.attach_file(
+                        FerriteError::new("E036", "cannot `return` out of a `spawn` block", s.span.line, s.span.col)
+                            .why("spawned threads run independently and return no value directly")
+                            .fix("send results back through a `Channel<T>` (e.g. `tx.send(val)`)")
+                            .rule("§12"),
+                    ));
+                }
+                match opt_e {
                 None => {
                     if self.cur_ret != Type::Unit {
                         return Err(self.attach_file(
@@ -1182,8 +1232,16 @@ impl Checker {
                         format!("{}return ({});", pad, code)
                     })
                 }
-            },
+            }}
             StmtKind::Throw(e) => {
+                if self.in_spawn {
+                    return Err(self.attach_file(
+                        FerriteError::new("E036", "cannot `throw` out of a `spawn` block", s.span.line, s.span.col)
+                            .why("spawned threads cannot propagate errors to the parent function")
+                            .fix("handle errors inside `spawn` with `catch`, or send error messages on a `Channel<Str>`")
+                            .rule("§12"),
+                    ));
+                }
                 if !self.cur_throws {
                     return Err(self.attach_file(
                         FerriteError::new("E009", "`throw` outside a `throws` function", s.span.line, s.span.col)
@@ -1467,6 +1525,7 @@ impl Checker {
                 }
                 let b = self.lookup(name, e.span)?.clone();
                 self.use_check(name, e.span)?;
+                self.note_spawn_use(name);
                 self.record_hover(
                     e.span,
                     format!(
@@ -1537,10 +1596,12 @@ impl Checker {
                     }
                     Type::Set(t) => format!("std::collections::BTreeSet::<{}>::new()", t.rtype()),
                     Type::Arena(t) => format!("__FerriteArena::<{}>::new()", t.rtype()),
+                    Type::Channel(t) => format!("__FerriteChannel::<{}>::new()", t.rtype()),
                     _ => unreachable!(),
                 };
                 Ok((ty.clone(), code))
             }
+            ExprKind::Spawn { body } => self.ex_spawn(e.span, body),
             ExprKind::StructLit { name, fields } => self.ex_structlit(e.span, name, fields),
             ExprKind::Match { subject, arms } => self.ex_match(e.span, subject, arms),
             ExprKind::Call { callee, args } => self.ex_call(e.span, callee, args),
@@ -1740,6 +1801,37 @@ impl Checker {
                     self.last_call_threw = true;
                     return Ok((Type::Unit, format!("__ferrite_assert({}, {})", c0, c1)));
                 }
+                "json_parse" => {
+                    if args.len() != 1 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`json_parse` takes 1 argument (src: Str)", span.line, span.col)
+                                .fix("write `try json_parse(text)`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Str, args[0].span, "parameter `src` of json_parse")?;
+                    self.consume(&args[0], &t0)?;
+                    self.require_throws("json_parse", span)?;
+                    self.runtime.json = true;
+                    self.last_call_threw = true;
+                    return Ok((Type::Json, format!("__ferrite_json_parse(&({}))", c0)));
+                }
+                "json_stringify" => {
+                    if args.len() != 1 {
+                        return Err(self.attach_file(
+                            FerriteError::new("E013", "`json_stringify` takes 1 argument (val: Json)", span.line, span.col)
+                                .fix("write `json_stringify(val)`")
+                                .rule("§8"),
+                        ));
+                    }
+                    let (t0, c0) = self.expr(&args[0])?;
+                    self.expect_type(&t0, &Type::Json, args[0].span, "parameter `val` of json_stringify")?;
+                    self.consume(&args[0], &t0)?;
+                    self.runtime.json = true;
+                    self.last_call_threw = false;
+                    return Ok((Type::Str, format!("__ferrite_json_stringify(&({}))", c0)));
+                }
                 _ => {}
             }
 
@@ -1781,12 +1873,13 @@ impl Checker {
                 }
                 return Ok((ty, code.to_string()));
             }
-            if matches!(name.as_str(), "List" | "Map" | "Set" | "Maybe" | "Arena") {
+            if matches!(name.as_str(), "List" | "Map" | "Set" | "Maybe" | "Arena" | "Channel") {
                 let example = match name.as_str() {
                     "Map" => "Map<Str, Int>()",
                     "Set" => "Set<Int>()",
                     "Maybe" => "Maybe<Int>()",
                     "Arena" => "Arena<Node>()",
+                    "Channel" => "Channel<Int>()",
                     _ => "List<Int>()",
                 };
                 return Err(self.attach_file(
@@ -1845,6 +1938,8 @@ impl Checker {
                             "file_exists",
                             "env_get",
                             "assert",
+                            "json_parse",
+                            "json_stringify",
                         ]
                         .iter()
                         .map(|s| s.to_string()),
@@ -2052,6 +2147,33 @@ impl Checker {
         name_span: Span,
     ) -> Result<(Type, String), FerriteError> {
         if let ExprKind::Ident(bname) = &base.kind {
+            if bname == "Json" {
+                self.runtime.json = true;
+                if name == "Null" {
+                    return Ok((Type::Json, "__FerriteJson::Null".into()));
+                }
+                if matches!(name, "Bool" | "Num" | "Str" | "Arr" | "Obj") {
+                    return Err(self.attach_file(
+                        FerriteError::new("E013", format!("`Json.{}` needs 1 value", name), span.line, span.col)
+                            .fix(format!("write `Json.{}(value)`", name))
+                            .rule("§3"),
+                    ));
+                }
+                let sug = suggest(
+                    name,
+                    &["Null".into(), "Bool".into(), "Num".into(), "Str".into(), "Arr".into(), "Obj".into()],
+                );
+                let fix = if sug.is_empty() {
+                    "use Json.Null, Json.Bool(b), Json.Num(f), Json.Str(s), Json.Arr(xs), or Json.Obj(m)".into()
+                } else {
+                    sug.trim().to_string()
+                };
+                return Err(self.attach_file(
+                    FerriteError::new("E011", format!("`Json` has no variant `{}`", name), span.line, span.col)
+                        .fix(fix)
+                        .rule("§3"),
+                ));
+            }
             if bname == "Maybe" {
                 if name == "None" {
                     return Ok((Type::maybe(Type::Unknown), "None".into()));
@@ -2089,6 +2211,9 @@ impl Checker {
                 Type::Set(_) => "use `.contains(x)`, `.len()`, or `.to_list()`",
                 Type::Arena(_) => "use `.add(val)`, `.get(h)`, `.set(h, val)`, or `.handles()`",
                 Type::Handle(_) => "use `.id()` to get the handle's Int id",
+                Type::Json => "use `.get(key)`, `.at(idx)`, `.as_str()`, `.as_int()`, or `match`",
+                Type::Channel(_) => "use `.send(x)`, `.recv()`, `.try_recv()`, `.close()`",
+                Type::Task => "use `.join()` or `.is_done()`",
                 _ => "field access `.name` works on structs only",
             };
             return Err(self.attach_file(
@@ -2387,6 +2512,55 @@ impl Checker {
         found
     }
 
+    fn ex_spawn(&mut self, span: Span, body: &[Stmt]) -> Result<(Type, String), FerriteError> {
+        self.runtime.concurrency = true;
+        let prev_throws = self.cur_throws;
+        let prev_loop = self.loop_depth;
+        let prev_in_spawn = self.in_spawn;
+        let prev_outer = self.spawn_outer_scopes;
+        let prev_captures = std::mem::take(&mut self.spawn_captures);
+
+        let snap = self.snapshot();
+        let outer_n = self.scopes.len();
+        self.cur_throws = false;
+        self.loop_depth = 0;
+        self.in_spawn = true;
+        self.spawn_outer_scopes = Some(outer_n);
+        self.push_scope();
+        let body_res = self.stmts(body, 2);
+        self.pop_scope();
+        self.restore(&snap);
+
+        self.cur_throws = prev_throws;
+        self.loop_depth = prev_loop;
+        self.in_spawn = prev_in_spawn;
+        self.spawn_outer_scopes = prev_outer;
+        let captured = std::mem::replace(&mut self.spawn_captures, prev_captures);
+
+        let body_code = body_res?;
+        for (si, name) in captured {
+            if let Some(sc) = self.scopes.get_mut(si) {
+                if let Some(b) = sc.get_mut(&name) {
+                    b.moved = true;
+                    b.moved_line = Some(span.line);
+                    b.moved_end_line = None;
+                    b.moved_end_col = None;
+                }
+            }
+            if let Some(parent_outer) = self.spawn_outer_scopes {
+                if si < parent_outer
+                    && !self.spawn_captures.iter().any(|(s, n)| *s == si && n == &name)
+                {
+                    self.spawn_captures.push((si, name));
+                }
+            }
+        }
+        Ok((
+            Type::Task,
+            format!("__FerriteTask::from_handle(std::thread::spawn(move || {{\n{}\n    }}))", body_code),
+        ))
+    }
+
     fn ex_match(
         &mut self,
         span: Span,
@@ -2395,14 +2569,29 @@ impl Checker {
     ) -> Result<(Type, String), FerriteError> {
         let (ty, code) = self.expr(subject)?;
         let ty = self.concrete(ty, subject.span)?;
-        let (ename, vdef, builtin): (String, Vec<(String, Vec<Type>)>, bool) = match &ty {
+        let (ename, vdef, builtin_kind): (String, Vec<(String, Vec<Type>)>, u8) = match &ty {
             Type::Maybe(inner) => (
                 "Maybe".into(),
                 vec![("Some".into(), vec![(**inner).clone()]), ("None".into(), vec![])],
-                true,
+                1,
             ),
+            Type::Json => {
+                self.runtime.json = true;
+                (
+                    "Json".into(),
+                    vec![
+                        ("Null".into(), vec![]),
+                        ("Bool".into(), vec![Type::Bool]),
+                        ("Num".into(), vec![Type::Float]),
+                        ("Str".into(), vec![Type::Str]),
+                        ("Arr".into(), vec![Type::list(Type::Json)]),
+                        ("Obj".into(), vec![Type::map(Type::Str, Type::Json)]),
+                    ],
+                    2,
+                )
+            }
             Type::User(name) => match self.items.get(name) {
-                Some(TopItem::Enum(en)) => (name.clone(), en.variants.clone(), false),
+                Some(TopItem::Enum(en)) => (name.clone(), en.variants.clone(), 0),
                 _ => return Err(self.non_enum_match_err(&ty, span)),
             },
             _ => return Err(self.non_enum_match_err(&ty, span)),
@@ -2509,11 +2698,21 @@ impl Checker {
                                 .rule("§7"),
                             ));
                         }
-                        let pc = if builtin {
+                        let pc = if builtin_kind == 1 {
                             if binds.is_empty() {
                                 "None".into()
                             } else {
                                 format!("Some({})", binds.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", "))
+                            }
+                        } else if builtin_kind == 2 {
+                            if binds.is_empty() {
+                                format!("__FerriteJson::{}", variant)
+                            } else {
+                                format!(
+                                    "__FerriteJson::{}({})",
+                                    variant,
+                                    binds.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ")
+                                )
                             }
                         } else if binds.is_empty() {
                             format!("{}::{}", ename, variant)
@@ -2734,6 +2933,9 @@ impl Checker {
             if rname == "Maybe" {
                 return self.maybe_variant(span, name, args);
             }
+            if rname == "Json" {
+                return self.json_variant(span, name, args);
+            }
             if let Some(TopItem::Enum(en)) = self.items.get(rname).cloned() {
                 return self.variant_value(&en, name, args, span);
             }
@@ -2912,6 +3114,60 @@ impl Checker {
         let code = self.emit_method(&rt, name, &rc, &acodes);
         self.last_call_threw = spec.throws;
         Ok((spec.ret.clone(), code))
+    }
+
+    fn json_variant(
+        &mut self,
+        span: Span,
+        name: &str,
+        args: &[Expr],
+    ) -> Result<(Type, String), FerriteError> {
+        self.runtime.json = true;
+        if name == "Null" {
+            if !args.is_empty() {
+                return Err(self.attach_file(
+                    FerriteError::new("E013", "`Json.Null` takes no arguments", span.line, span.col)
+                        .fix("write `Json.Null`")
+                        .rule("§3"),
+                ));
+            }
+            return Ok((Type::Json, "__FerriteJson::Null".into()));
+        }
+        let expected = match name {
+            "Bool" => Some(Type::Bool),
+            "Num" => Some(Type::Float),
+            "Str" => Some(Type::Str),
+            "Arr" => Some(Type::list(Type::Json)),
+            "Obj" => Some(Type::map(Type::Str, Type::Json)),
+            _ => None,
+        };
+        let Some(want) = expected else {
+            let sug = suggest(
+                name,
+                &["Null".into(), "Bool".into(), "Num".into(), "Str".into(), "Arr".into(), "Obj".into()],
+            );
+            let fix = if sug.is_empty() {
+                "use Json.Null, Json.Bool(b), Json.Num(f), Json.Str(s), Json.Arr(xs), or Json.Obj(m)".into()
+            } else {
+                sug.trim().to_string()
+            };
+            return Err(self.attach_file(
+                FerriteError::new("E011", format!("`Json` has no variant `{}`", name), span.line, span.col)
+                    .fix(fix)
+                    .rule("§3"),
+            ));
+        };
+        if args.len() != 1 {
+            return Err(self.attach_file(
+                FerriteError::new("E013", format!("`Json.{}` takes 1 value", name), span.line, span.col)
+                    .fix(format!("write `Json.{}({})`", name, want.tstr()))
+                    .rule("§3"),
+            ));
+        }
+        let (t, c) = self.expr(&args[0])?;
+        let t = self.expect_type(&t, &want, args[0].span, &format!("payload of Json.{}", name))?;
+        self.consume(&args[0], &t)?;
+        Ok((Type::Json, format!("__FerriteJson::{}({})", name, c)))
     }
 
     fn maybe_variant(
@@ -3158,6 +3414,47 @@ impl Checker {
             Type::Handle(_) => {
                 out.push(MethodSpec::ro("id", vec![], Type::Int));
             }
+            Type::Json => {
+                out.extend([
+                    MethodSpec::ro("is_null", vec![], Type::Bool),
+                    MethodSpec::ro("as_bool", vec![], Type::maybe(Type::Bool)),
+                    MethodSpec::ro("as_num", vec![], Type::maybe(Type::Float)),
+                    MethodSpec::ro("as_int", vec![], Type::maybe(Type::Int)),
+                    MethodSpec::ro("as_str", vec![], Type::maybe(Type::Str)),
+                    MethodSpec::ro("as_arr", vec![], Type::maybe(Type::list(Type::Json))),
+                    MethodSpec::ro("as_obj", vec![], Type::maybe(Type::map(Type::Str, Type::Json))),
+                    MethodSpec::ro("get", vec![Type::Str], Type::maybe(Type::Json)),
+                    MethodSpec::ro("at", vec![Type::Int], Type::maybe(Type::Json)),
+                    MethodSpec::ro("to_str", vec![], Type::Str),
+                    clone_spec(rt),
+                ]);
+            }
+            Type::Channel(t) => {
+                let inner = (**t).clone();
+                out.extend([
+                    MethodSpec {
+                        name: "send",
+                        atypes: vec![inner.clone()],
+                        ret: Type::Unit,
+                        needs_mut: false,
+                        throws: false,
+                        consumes_args: true,
+                    },
+                    MethodSpec::throws("recv", vec![], inner.clone()),
+                    MethodSpec::ro("try_recv", vec![], Type::maybe(inner)),
+                    MethodSpec::ro("close", vec![], Type::Unit),
+                    MethodSpec::ro("is_closed", vec![], Type::Bool),
+                    MethodSpec::ro("len", vec![], Type::Int),
+                    clone_spec(rt),
+                ]);
+            }
+            Type::Task => {
+                out.extend([
+                    MethodSpec::ro("join", vec![], Type::Unit),
+                    MethodSpec::ro("is_done", vec![], Type::Bool),
+                    clone_spec(rt),
+                ]);
+            }
             Type::User(sname) => {
                 if matches!(self.items.get(sname), Some(TopItem::Struct(_))) {
                     out.push(clone_spec(rt));
@@ -3300,6 +3597,33 @@ impl Checker {
                 _ => unreachable!(),
             },
             Type::Handle(_) => format!("({}).id()", r),
+            Type::Json => match name {
+                "is_null" => format!("({}).is_null()", r),
+                "as_bool" => format!("({}).as_bool()", r),
+                "as_num" => format!("({}).as_num()", r),
+                "as_int" => format!("({}).as_int()", r),
+                "as_str" => format!("({}).as_str()", r),
+                "as_arr" => format!("({}).as_arr()", r),
+                "as_obj" => format!("({}).as_obj()", r),
+                "get" => format!("({}).get(&({}))", r, a[0]),
+                "at" => format!("({}).at(({}))", r, a[0]),
+                "to_str" => format!("({}).to_str()", r),
+                _ => unreachable!(),
+            },
+            Type::Channel(_) => match name {
+                "send" => format!("({}).send(({}))", r, a[0]),
+                "recv" => format!("({}).recv()", r),
+                "try_recv" => format!("({}).try_recv()", r),
+                "close" => format!("({}).close()", r),
+                "is_closed" => format!("({}).is_closed()", r),
+                "len" => format!("({}).len()", r),
+                _ => unreachable!(),
+            },
+            Type::Task => match name {
+                "join" => format!("({}).join()", r),
+                "is_done" => format!("({}).is_done()", r),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         }
     }
@@ -3328,6 +3652,10 @@ fn method_alias(rt: &Type, name: &str) -> Option<&'static str> {
         (Type::Set(_), "isEmpty") => Some("is_empty"),
         (Type::Arena(_), "push" | "insert") => Some("add"),
         (Type::Arena(_), "length" | "size") => Some("len"),
+        (Type::Json, "to_string" | "stringify") => Some("to_str"),
+        (Type::Channel(_), "push") => Some("send"),
+        (Type::Channel(_), "pop" | "receive") => Some("recv"),
+        (Type::Task, "wait" | "await") => Some("join"),
         _ => None,
     }
 }

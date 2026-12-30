@@ -7,7 +7,7 @@ const SYMBOLS: &[&str] = &[
     "->", "=>", "==", "!=", "<=", ">=", "{", "}", "(", ")", "[", "]", ",", ":", ".", "=", "<",
     ">", "+", "-", "*", "/", "%", ";",
 ];
-const TYPE_CTORS: &[&str] = &["List", "Map", "Maybe", "Set", "Arena", "Handle"];
+const TYPE_CTORS: &[&str] = &["List", "Map", "Maybe", "Set", "Arena", "Handle", "Channel"];
 const BINARY_OPS: &[&str] = &[
     "=", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", "->", "=>", "and", "or",
 ];

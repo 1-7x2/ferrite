@@ -14,6 +14,8 @@ pub mod types;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lsp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod project;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod repl;
 
 #[cfg(target_arch = "wasm32")]
@@ -179,6 +181,57 @@ fn main() {
         assert!(res.source.contains("Maybe.Some("));
         assert!(res.source.contains("print("));
         assert!(res.source.contains("n.to_str()"));
+    }
+
+    #[test]
+    fn compiles_json_and_channel_spawn() {
+        let src = r#"
+fn main() throws {
+    let doc = try json_parse("{\"name\":\"ferrite\",\"v\":4}")
+    let name = doc.get("name").unwrap_or(Json.Null).as_str().unwrap_or("")
+    let ver = doc.get("v").unwrap_or(Json.Null).as_int().unwrap_or(0)
+    let ch = Channel<Int>()
+    let tx = ch.clone()
+    let worker = spawn {
+        tx.send(ver * 10)
+    }
+    let got = try ch.recv()
+    worker.join()
+    print(name + ":" + got.to_str())
+    print(json_stringify(doc))
+}
+"#;
+        let rs = compile_source(src, "v04.fer").expect("json + channel/spawn should compile");
+        assert!(rs.contains("__FerriteJson"));
+        assert!(rs.contains("__FerriteChannel"));
+        assert!(rs.contains("std::thread::spawn"));
+    }
+
+    #[test]
+    fn rejects_use_after_spawn_move_and_return_in_spawn() {
+        let use_after = r#"
+fn main() {
+    let s = "hello"
+    let t = spawn {
+        print(s)
+    }
+    t.join()
+    print(s)
+}
+"#;
+        let err = compile_source(use_after, "bad_spawn.fer").unwrap_err();
+        assert_eq!(err.code, "E003");
+
+        let ret_in_spawn = r#"
+fn main() {
+    let t = spawn {
+        return
+    }
+    t.join()
+}
+"#;
+        let err2 = compile_source(ret_in_spawn, "bad_ret.fer").unwrap_err();
+        assert_eq!(err2.code, "E036");
     }
 
     #[test]

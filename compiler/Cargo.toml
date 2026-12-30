@@ -1,6 +1,6 @@
 [package]
 name = "ferrite-compiler"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Native Rust compiler, formatter, auto-fixer, LSP, REPL, and WASM core for the Ferrite language"
 
