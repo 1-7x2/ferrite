@@ -11,9 +11,48 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Cancel stale PR runs, never main runs (so consecutive pushes on main don't mark CI as cancelled/failing).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  badge-running:
+    name: CI Badge (running)
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Set CI badge to running
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          payload='{"schemaVersion":1,"label":"CI","message":"running","color":"0ea5e9","cacheSeconds":300}'
+          b64=$(printf '%s\n' "$payload" | base64 -w0)
+          for try in 1 2 3; do
+            meta=$(gh api "repos/$REPO/contents/ci.json?ref=badges" 2>/dev/null || true)
+            sha=$(printf '%s' "$meta" | jq -r '.sha // empty')
+            cur=$(printf '%s' "$meta" | jq -r '(.content // "") | gsub("\n"; "")')
+            if [ -n "$cur" ] && [ "$cur" = "$b64" ]; then
+              echo "CI badge already 'running'."
+              exit 0
+            fi
+            if [ -n "$sha" ]; then
+              gh api --method PUT "repos/$REPO/contents/ci.json" \
+                -f message="CI running (${GITHUB_SHA::7})" \
+                -f content="$b64" \
+                -f sha="$sha" \
+                -f branch=badges >/dev/null && { echo "CI badge -> running"; exit 0; }
+            else
+              gh api --method PUT "repos/$REPO/contents/ci.json" \
+                -f message="CI running (${GITHUB_SHA::7})" \
+                -f content="$b64" \
+                -f branch=badges >/dev/null && { echo "CI badge -> running"; exit 0; }
+            fi
+            sleep 2
+          done
+          exit 1
   rust-lint:
     name: Rust fmt & Clippy
     runs-on: ubuntu-latest
@@ -134,3 +173,72 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseInput($raw, [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { throw ($errors | Out-String) }
           Write-Host "OK: install.ps1 is valid plain-ASCII PowerShell"
+
+  badge-result:
+    name: CI Badge (final)
+    needs: [badge-running, rust-lint, test-matrix, wasm-playground-and-repo, installer-ps1]
+    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Update CI badge from real check results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULTS: ${{ needs.rust-lint.result }} ${{ needs.test-matrix.result }} ${{ needs.wasm-playground-and-repo.result }} ${{ needs.installer-ps1.result }}
+        run: |
+          echo "Job results: $RESULTS"
+          if [[ "$RESULTS" == *"failure"* ]]; then
+            msg="failing"
+            color="e05d44"
+          elif [[ "$RESULTS" == "success success success success" ]]; then
+            msg="passing"
+            color="brightgreen"
+          else
+            # Cancelled or skipped: never mark CI as failing.
+            active=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&per_page=10" \
+              --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"' and (.status == "in_progress" or .status == "queued"))] | length' 2>/dev/null || echo 0)
+            if [ "$active" -gt 0 ]; then
+              msg="running"
+              color="0ea5e9"
+            else
+              prev=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&per_page=20" \
+                --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"' and .status == "completed" and (.conclusion == "success" or .conclusion == "failure"))][0].conclusion // "success"' 2>/dev/null || echo "success")
+              if [ "$prev" = "failure" ]; then
+                msg="failing"
+                color="e05d44"
+              else
+                msg="passing"
+                color="brightgreen"
+              fi
+            fi
+          fi
+
+          payload=$(printf '{"schemaVersion":1,"label":"CI","message":"%s","color":"%s","cacheSeconds":300}' "$msg" "$color")
+          b64=$(printf '%s\n' "$payload" | base64 -w0)
+          for try in 1 2 3; do
+            meta=$(gh api "repos/$REPO/contents/ci.json?ref=badges" 2>/dev/null || true)
+            sha=$(printf '%s' "$meta" | jq -r '.sha // empty')
+            cur=$(printf '%s' "$meta" | jq -r '(.content // "") | gsub("\n"; "")')
+            if [ -n "$cur" ] && [ "$cur" = "$b64" ]; then
+              echo "CI badge already '$msg'."
+              exit 0
+            fi
+            if [ -n "$sha" ]; then
+              gh api --method PUT "repos/$REPO/contents/ci.json" \
+                -f message="CI $msg (${GITHUB_SHA::7})" \
+                -f content="$b64" \
+                -f sha="$sha" \
+                -f branch=badges >/dev/null && { echo "CI badge -> $msg"; exit 0; }
+            else
+              gh api --method PUT "repos/$REPO/contents/ci.json" \
+                -f message="CI $msg (${GITHUB_SHA::7})" \
+                -f content="$b64" \
+                -f branch=badges >/dev/null && { echo "CI badge -> $msg"; exit 0; }
+            fi
+            sleep 2
+          done
+          exit 1
